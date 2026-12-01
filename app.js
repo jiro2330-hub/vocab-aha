@@ -1041,16 +1041,16 @@ async function camAdd(files) {
   try {
     files = [...files].filter(f => !f.type || /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(f.name));
     if (!files.length) { toast("사진 파일이 아니에요"); return; }
-    if (S.tab !== "ebook") setTab("ebook");
-    EB.mode = "lib"; CAM.open = true; EB.busy = `사진 ${files.length}장 정리 중…`; renderEbook();
-    for (const f of files) { const b = await camPrep(f); CAM.shots.push({ blob: b, url: URL.createObjectURL(b) }); }
-    toast(`사진 ${CAM.shots.length}장이 모였어요`);
+    camOpen(); camThumbs(`사진 ${files.length}장 정리 중…`);
+    for (const f of files) { const b = await camPrep(f); CAM.shots.push({ blob: b, url: URL.createObjectURL(b) }); camThumbs(); }
+    toast(`사진 ${CAM.shots.length}장이 모였어요. 사진을 누르면 자를 수 있어요`);
   } catch (e) { toast("사진을 넣지 못했어요: " + (e.message || e)); }
-  EB.busy = ""; renderEbook();
+  camThumbs();
 }
-function camReset() { CAM.shots.forEach(x => URL.revokeObjectURL(x.url)); Object.assign(CAM, { open: false, shots: [], title: "", target: "" }); }
+function camReset() { CAM.shots.forEach(x => URL.revokeObjectURL(x.url)); Object.assign(CAM, { open: false, shots: [], title: "", target: "" }); ovClose("camBox"); }
 async function camSave() {
   if (!CAM.shots.length) return;
+  CAM.title = ($("#camTitle") || {}).value || ""; CAM.target = ($("#camTarget") || {}).value || "";
   if (OCR_BLOCKED) { toast(OCR_BLOCKED_MSG); return; }
   const files = CAM.shots.map((x, i) => new File([x.blob], `p${i + 1}.jpg`, { type: "image/jpeg" }));
   const n = files.length; let id;
@@ -1071,23 +1071,99 @@ async function camSave() {
   toast(`사진 ${n}장 글자 인식을 시작해요. 끝나면 알려 드릴게요`);
   OCRQ.add(id);
 }
-function camHtml() {
-  if (!CAM.open) return "";
+/* 화면 위에 따로 띄우는 창(카메라·자르기·글 고치기): 서재 화면이 다시 그려져도 입력 중인 글자·자판이 사라지지 않게 */
+function ovOpen(id, cls, html) {
+  let box = document.getElementById(id);
+  if (!box) { box = document.createElement("div"); box.id = id; box.className = "ov-bg " + (cls || ""); box.innerHTML = html; document.body.appendChild(box); }
+  document.body.classList.add("ov-open");
+  return box;
+}
+function ovClose(id) { const b = document.getElementById(id); if (b) b.remove(); if (!document.querySelector(".ov-bg")) document.body.classList.remove("ov-open"); }
+function camHtml() { return ""; }
+function camOpen() {
+  CAM.open = true;
+  ovOpen("camBox", "", `<div class="ov-card">
+    <div class="ov-top"><b>📷 사진으로 문서 만들기</b><span class="muted" id="camN"></span><span class="sp"></span><button class="btn sm" data-act="cam-cancel">닫기</button></div>
+    <div class="cam-grid" id="camGrid"></div>
+    <div class="bar"><button class="btn" data-act="cam-shot">📷 한 장 더 찍기</button><button class="btn" data-act="cam-pick">🖼️ 앨범에서 고르기</button></div>
+    <input id="camTitle" placeholder="문서 제목 (비워 두면 날짜로 저장)" maxlength="80" autocomplete="off">
+    <select id="camTarget"><option value="">새 문서로 저장</option>${EB.myBooks.filter(b => !b.ocr).map(b => `<option value="${esc(b.id)}">'${esc(b.title)}' 뒤에 이어 붙이기</option>`).join("")}</select>
+    <button class="btn primary" data-act="cam-save" id="camSaveBtn">글자 인식해서 E북에 저장</button>
+    <p class="muted cam-tip">사진을 누르면 <b>✂️ 필요한 부분만 자르기·회전</b>을 할 수 있어요. 글자 인식은 이 기기 안에서 처리돼요(사진을 인터넷으로 보내지 않아요). 한 장에 10~30초쯤 걸리고, 앱을 닫았다 열면 이어서 해요. 다 되면 책을 열어 <b>✍️ 고치기</b>·<b>📄 내보내기</b>를 쓸 수 있어요.</p>
+  </div>`);
+}
+function camThumbs(busy) {
+  const g = $("#camGrid"); if (!g) return;
   const n = CAM.shots.length;
-  return `<div class="panel cam">
-    <div class="cam-head"><b>📷 사진으로 문서 만들기</b><span class="muted">${n ? n + "장" : ""}</span></div>
-    ${n ? `<div class="cam-grid">${CAM.shots.map((x, i) => `<div class="cam-shot"><img src="${x.url}" alt="${i + 1}번째 사진"><span class="cam-no">${i + 1}</span>
-      <div class="cam-ctl"><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="-1" ${i ? "" : "disabled"} title="앞으로">◀</button><button class="btn sm" data-act="cam-del" data-i="${i}" title="빼기">✕</button><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="1" ${i < n - 1 ? "" : "disabled"} title="뒤로">▶</button></div></div>`).join("")}</div>`
-      : `<p class="muted cam-tip">글자가 화면에 꽉 차게, 그림자 없이 반듯하게 찍어 주세요. 여러 장을 찍으면 순서대로 한 문서가 돼요.</p>`}
-    <div class="bar">
-      <button class="btn" data-act="cam-shot">📷 ${n ? "한 장 더 찍기" : "찍기"}</button>
-      <button class="btn" data-act="cam-pick">🖼️ 앨범에서 고르기</button>
-    </div>
-    <input id="camTitle" placeholder="문서 제목 (예: 토목 영어 교재 3장)" maxlength="80" value="${esc(CAM.title)}">
-    <select id="camTarget"><option value="">새 문서로 저장</option>${EB.myBooks.filter(b => !b.ocr).map(b => `<option value="${esc(b.id)}" ${CAM.target === b.id ? "selected" : ""}>'${esc(b.title)}' 뒤에 이어 붙이기</option>`).join("")}</select>
-    <div class="bar"><button class="btn primary" data-act="cam-save" ${n ? "" : "disabled"}>글자 인식해서 E북에 저장</button><button class="btn" data-act="cam-cancel">취소</button></div>
-    <p class="muted cam-tip">글자 인식은 이 기기 안에서 처리돼요(사진을 인터넷으로 보내지 않아요). 한 장에 10~30초쯤 걸리고, 앱을 닫았다 열면 이어서 해요. 다 되면 책을 열어 <b>✍️ 고치기</b>로 틀린 글자를 바로잡고 <b>📄 내보내기</b>로 텍스트 파일을 만들 수 있어요.</p>
-  </div>`;
+  g.innerHTML = CAM.shots.map((x, i) => `<div class="cam-shot"><img src="${x.url}" alt="${i + 1}번째 사진" data-act="cam-crop" data-i="${i}"><span class="cam-no">${i + 1}</span>${x.orig ? `<span class="cam-cut">✂️</span>` : ""}
+      <div class="cam-ctl"><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="-1" ${i ? "" : "disabled"} title="앞으로">◀</button><button class="btn sm" data-act="cam-del" data-i="${i}" title="빼기">✕</button><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="1" ${i < n - 1 ? "" : "disabled"} title="뒤로">▶</button></div></div>`).join("")
+    || `<p class="muted cam-tip">글자가 화면에 꽉 차게, 그림자 없이 반듯하게 찍어 주세요. 여러 장을 찍으면 순서대로 한 문서가 돼요.</p>`;
+  const nEl = $("#camN"); if (nEl) nEl.textContent = busy || (n ? n + "장" : "");
+  const sb = $("#camSaveBtn"); if (sb) sb.disabled = !n || !!busy;
+}
+/* ✂️ 자르기·회전 */
+const CROP = { i: -1, W: 0, H: 0, r: null, drag: null };
+function cropOpen(i) {
+  const x = CAM.shots[i]; if (!x) return;
+  CROP.i = i;
+  ovOpen("cropBox", "crop", `<div class="crop-top"><button class="btn sm" data-act="crop-cancel">취소</button><button class="btn sm" data-act="crop-rot">↻ 회전</button><button class="btn sm" data-act="crop-reset" ${x.orig ? "" : "disabled"}>원본으로</button><button class="btn sm primary" data-act="crop-ok">✂️ 자르기</button></div>
+    <div class="crop-stage" id="cropStage"><img id="cropImg" alt=""><div class="crop-rect" id="cropRect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+    <p class="crop-tip">네 모서리의 노란 점을 끌어 남길 부분을 고르세요. 상자 가운데를 끌면 통째로 움직여요.</p>`);
+  cropLoad(x.url);
+}
+function cropLoad(url) {
+  const img = $("#cropImg"); if (!img) return;
+  img.onload = () => { CROP.W = img.naturalWidth; CROP.H = img.naturalHeight; const m = Math.round(Math.min(CROP.W, CROP.H) * 0.03); CROP.r = { x: m, y: m, w: CROP.W - 2 * m, h: CROP.H - 2 * m }; cropDraw(); };
+  img.src = url;
+}
+function cropDraw() {
+  const img = $("#cropImg"), rect = $("#cropRect"); if (!img || !rect || !CROP.W) return;
+  const s = img.clientWidth / CROP.W, r = CROP.r;
+  Object.assign(rect.style, { left: img.offsetLeft + r.x * s + "px", top: img.offsetTop + r.y * s + "px", width: r.w * s + "px", height: r.h * s + "px" });
+}
+async function cropApply(rot) {
+  const x = CAM.shots[CROP.i], img = $("#cropImg"); if (!x || !img || !CROP.W) return;
+  const c = document.createElement("canvas"), g = c.getContext("2d");
+  if (rot) { c.width = CROP.H; c.height = CROP.W; g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(img, 0, 0); }
+  else { const r = { x: Math.round(CROP.r.x), y: Math.round(CROP.r.y), w: Math.round(CROP.r.w), h: Math.round(CROP.r.h) }; c.width = r.w; c.height = r.h; g.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); }
+  const b = await new Promise(res => c.toBlob(res, "image/jpeg", 0.92)); if (!b) return;
+  if (!x.orig) x.orig = x.blob;
+  URL.revokeObjectURL(x.url); x.blob = b; x.url = URL.createObjectURL(b);
+  camThumbs();
+  if (rot) { const rb = $("[data-act=crop-reset]"); if (rb) rb.disabled = false; cropLoad(x.url); } else ovClose("cropBox");
+}
+document.addEventListener("pointerdown", ev => {
+  const rect = ev.target.closest && ev.target.closest("#cropRect"); if (!rect) return;
+  ev.preventDefault();
+  const img = $("#cropImg");
+  CROP.drag = { h: ev.target.dataset.h || "move", x0: ev.clientX, y0: ev.clientY, r0: { ...CROP.r }, s: img.clientWidth / CROP.W, id: ev.pointerId };
+  try { rect.setPointerCapture(ev.pointerId); } catch (e) {}
+}, { passive: false });
+document.addEventListener("pointermove", ev => {
+  const d = CROP.drag; if (!d || ev.pointerId !== d.id) return;
+  ev.preventDefault();
+  const dx = (ev.clientX - d.x0) / d.s, dy = (ev.clientY - d.y0) / d.s, MIN = Math.max(40, Math.min(CROP.W, CROP.H) * 0.06);
+  let { x, y, w, h } = d.r0;
+  if (d.h === "move") { x = Math.min(Math.max(0, x + dx), CROP.W - w); y = Math.min(Math.max(0, y + dy), CROP.H - h); }
+  else {
+    if (d.h.includes("w")) { const nx = Math.min(Math.max(0, x + dx), x + w - MIN); w += x - nx; x = nx; }
+    if (d.h.includes("e")) w = Math.min(Math.max(MIN, w + dx), CROP.W - x);
+    if (d.h.includes("n")) { const ny = Math.min(Math.max(0, y + dy), y + h - MIN); h += y - ny; y = ny; }
+    if (d.h.includes("s")) h = Math.min(Math.max(MIN, h + dy), CROP.H - y);
+  }
+  CROP.r = { x, y, w, h }; cropDraw();
+}, { passive: false });
+document.addEventListener("pointerup", ev => { if (CROP.drag && ev.pointerId === CROP.drag.id) CROP.drag = null; });
+document.addEventListener("pointercancel", ev => { if (CROP.drag && ev.pointerId === CROP.drag.id) CROP.drag = null; });
+/* ✍️ 글 고치기: 화면 위 창 */
+function edOpen() {
+  ovOpen("edBox", "", `<div class="ov-card ed-card">
+    <div class="ov-top"><b>✍️ 글 고치기</b><span class="sp"></span><button class="btn sm" data-act="ed-cancel">취소</button><button class="btn sm primary" data-act="ed-save">저장</button></div>
+    <input id="edTitle" maxlength="80" placeholder="제목" autocomplete="off">
+    <textarea id="edText" spellcheck="false"></textarea>
+    <p class="muted cam-tip">문단 사이는 빈 줄로 나눠요. 글을 고치면 이 책에 해 둔 형광펜·밑줄·필기 위치가 어긋날 수 있어요.</p>
+  </div>`);
+  $("#edTitle").value = EB.book.title; $("#edText").value = EB.paras.join("\n\n");
 }
 /* 내가 넣은 책: 글 고치기·텍스트로 내보내기 */
 function edParas(text) {
@@ -1650,11 +1726,25 @@ document.addEventListener("click", ev => {
     case "eb-font": settings.ebFont = Math.min(Math.max((settings.ebFont ?? 2) + (+d.d), 0), EB_FONTS.length - 1); saveSettings(); renderReader(); break;
     case "cam-shot": camInput("shot").click(); break;
     case "cam-pick": camInput("pick").click(); break;
-    case "cam-move": { const i = +d.i, j = i + (+d.d); if (CAM.shots[j]) { [CAM.shots[i], CAM.shots[j]] = [CAM.shots[j], CAM.shots[i]]; renderEbook(); } break; }
-    case "cam-del": { const [x] = CAM.shots.splice(+d.i, 1); if (x) URL.revokeObjectURL(x.url); renderEbook(); break; }
-    case "cam-cancel": camReset(); renderEbook(); break;
+    case "cam-move": { const i = +d.i, j = i + (+d.d); if (CAM.shots[j]) { [CAM.shots[i], CAM.shots[j]] = [CAM.shots[j], CAM.shots[i]]; camThumbs(); } break; }
+    case "cam-del": { const [x] = CAM.shots.splice(+d.i, 1); if (x) URL.revokeObjectURL(x.url); camThumbs(); break; }
+    case "cam-cancel": camReset(); break;
+    case "cam-crop": cropOpen(+d.i); break;
+    case "crop-cancel": CROP.drag = null; ovClose("cropBox"); break;
+    case "crop-ok": cropApply(false); break;
+    case "crop-rot": cropApply(true); break;
+    case "crop-reset": { const x = CAM.shots[CROP.i]; if (x && x.orig) { URL.revokeObjectURL(x.url); x.blob = x.orig; delete x.orig; x.url = URL.createObjectURL(x.blob); camThumbs(); } ovClose("cropBox"); break; }
+    case "ed-cancel": ovClose("edBox"); break;
+    case "ed-save": {
+      const paras = edParas(($("#edText") || {}).value || ""), title = (($("#edTitle") || {}).value || "").trim() || EB.book.title;
+      if (!paras.length) { toast("글이 비어 있어요"); break; }
+      (async () => { const b = await IDB.get(EB.book.id); if (!b) { toast("저장된 문서를 찾지 못했어요"); return; }
+        Object.assign(b, { title, paras, words: countWords(paras) }); ovClose("edBox");
+        await saveMyBook(b, true); toast("고친 내용을 저장했어요"); })();
+      break;
+    }
     case "cam-save": camSave(); break;
-    case "eb-edit": if (EB.book && EB.book.mine) { TTS.stop(); EB.pen = false; EB.edit = true; renderReader(); window.scrollTo(0, 0); } break;
+    case "eb-edit": if (EB.book && EB.book.mine) { TTS.stop(); edOpen(); } break;
     case "eb-edit-cancel": EB.edit = false; renderReader(); break;
     case "eb-edit-save": {
       const paras = edParas(($("#edText") || {}).value || ""), title = (($("#edTitle") || {}).value || "").trim() || EB.book.title;
@@ -1775,6 +1865,7 @@ document.addEventListener("dragleave", ev => { if (!ev.relatedTarget) document.b
 document.addEventListener("drop", ev => { document.body.classList.remove("dragover"); if (S.tab === "ebook" && EB.mode === "lib" && ev.dataTransfer && ev.dataTransfer.files.length) { ev.preventDefault(); importFiles(ev.dataTransfer.files); } });
 let rsTimer, lastLayout = "";
 window.addEventListener("resize", () => { clearTimeout(rsTimer); rsTimer = setTimeout(() => {
+  if (document.querySelector(".ov-bg") || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;   // 자판이 열려 화면 크기가 바뀐 경우엔 다시 그리지 않음
   const lay = isSpread() + "|" + (window.innerWidth > window.innerHeight);
   if (S.tab === "ebook" && EB.mode === "read" && !PEN.s) { if (lay !== lastLayout) renderReader(); else document.querySelectorAll("#reader article").forEach(drawInk); }
   lastLayout = lay;
