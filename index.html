@@ -380,6 +380,17 @@ ol.ex .ko-tr{grid-column:2/3;color:var(--sub);font-size:.6875rem;transition:filt
 .eb-paste{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .eb-paste input,.eb-paste textarea{border:1px solid var(--line);border-radius:10px;padding:10px;font-size:.625rem;font-family:inherit}
 .eb-paste textarea{min-height:180px;resize:vertical}
+.eb-edit textarea{min-height:60vh;line-height:1.6}
+.cam{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;padding:14px}
+.cam-head{display:flex;align-items:center;gap:8px;font-size:.75rem}
+.cam-tip{font-size:.5625rem;margin:0;line-height:1.6}
+.cam input,.cam select{border:1px solid var(--line);border-radius:10px;padding:10px;font-size:.625rem;font-family:inherit;background:#fff;min-width:0;max-width:100%}
+.cam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.cam-shot{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.cam-shot img{width:100%;aspect-ratio:3/4;object-fit:contain;background:#f3efe7;display:block}
+.cam-no{position:absolute;top:4px;left:4px;background:var(--accent);color:#fff;font-size:.5rem;font-weight:700;border-radius:999px;padding:0 7px}
+.cam-ctl{display:flex;justify-content:space-between;gap:2px;padding:4px}
+.cam-ctl .btn{padding:2px 8px;min-width:0}
 .drop-hint{font-size:.5625rem;color:var(--sub);border:1.5px dashed var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
 body.dragover .drop-hint{border-color:var(--accent);background:#f3f3ff;color:var(--accent)}
 .eb-prog.ocr i{background:#f59e0b}

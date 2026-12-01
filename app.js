@@ -1004,6 +1004,91 @@ async function importFiles(files) {
     OCRQ.add(id);
   }
 }
+/* ===== 📷 사진 찍어 문서로: 여러 장 → 한 문서(또는 기존 문서 뒤에 이어 붙이기), 기기 안에서 글자 인식 ===== */
+const CAM = { open: false, shots: [], title: "", target: "" };
+async function camPrep(file) {
+  // 폰 사진(1200만 화소 이상)은 줄이고, 흑백·명암을 넓혀 인식을 빠르고 정확하게
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d"); g.drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close();
+    const im = g.getImageData(0, 0, w, h), d = im.data, hist = new Uint32Array(256);
+    for (let i = 0; i < d.length; i += 4) { const y = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = y; hist[y]++; }
+    const n = w * h; let lo = 0, hi = 255, acc = 0;
+    for (; lo < 254 && (acc += hist[lo]) < n * 0.01; lo++);
+    acc = 0; for (; hi > lo + 1 && (acc += hist[hi]) < n * 0.01; hi--);
+    const span = Math.max(1, hi - lo);
+    for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, (d[i] - lo) * 255 / span)); d[i] = d[i + 1] = d[i + 2] = v; }
+    g.putImageData(im, 0, 0);
+    return await new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", 0.9));
+  } catch (e) { return file; }
+}
+async function camAdd(files) {
+  files = [...files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(f.name));
+  if (!files.length) return;
+  CAM.open = true; EB.busy = `사진 ${files.length}장 정리 중…`; renderEbook();
+  for (const f of files) { const b = await camPrep(f); CAM.shots.push({ blob: b, url: URL.createObjectURL(b) }); }
+  EB.busy = ""; renderEbook();
+}
+function camReset() { CAM.shots.forEach(x => URL.revokeObjectURL(x.url)); Object.assign(CAM, { open: false, shots: [], title: "", target: "" }); }
+async function camSave() {
+  if (!CAM.shots.length) return;
+  if (OCR_BLOCKED) { toast(OCR_BLOCKED_MSG); return; }
+  const files = CAM.shots.map((x, i) => new File([x.blob], `p${i + 1}.jpg`, { type: "image/jpeg" }));
+  const n = files.length; let id;
+  if (CAM.target) {
+    const book = await IDB.get(CAM.target);
+    if (!book) { toast("이어 붙일 문서를 찾지 못했어요"); return; }
+    id = book.id;
+    await IDB.put({ id, kind: "images", files }, "src");
+    book.ocrBase = book.paras || []; book.ocr = { done: 0, total: n, kind: "images" };
+    await saveMyBook(book, false);
+  } else {
+    const title = CAM.title.trim() || `사진 문서 ${new Date().toLocaleString("ko-KR")}`;
+    id = bookId(title, Date.now());
+    await IDB.put({ id, kind: "images", files }, "src");
+    await saveMyBook({ id, title, words: 0, paras: [], ocr: { done: 0, total: n, kind: "images" } }, false);
+  }
+  camReset(); renderEbook();
+  toast(`사진 ${n}장 글자 인식을 시작해요. 끝나면 알려 드릴게요`);
+  OCRQ.add(id);
+}
+function camHtml() {
+  if (!CAM.open) return "";
+  const n = CAM.shots.length;
+  return `<div class="panel cam">
+    <div class="cam-head"><b>📷 사진으로 문서 만들기</b><span class="muted">${n ? n + "장" : ""}</span></div>
+    ${n ? `<div class="cam-grid">${CAM.shots.map((x, i) => `<div class="cam-shot"><img src="${x.url}" alt="${i + 1}번째 사진"><span class="cam-no">${i + 1}</span>
+      <div class="cam-ctl"><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="-1" ${i ? "" : "disabled"} title="앞으로">◀</button><button class="btn sm" data-act="cam-del" data-i="${i}" title="빼기">✕</button><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="1" ${i < n - 1 ? "" : "disabled"} title="뒤로">▶</button></div></div>`).join("")}</div>`
+      : `<p class="muted cam-tip">글자가 화면에 꽉 차게, 그림자 없이 반듯하게 찍어 주세요. 여러 장을 찍으면 순서대로 한 문서가 돼요.</p>`}
+    <div class="bar">
+      <label class="btn" style="cursor:pointer">📷 ${n ? "한 장 더 찍기" : "찍기"}<input type="file" id="camShot" accept="image/*" capture="environment" hidden></label>
+      <label class="btn" style="cursor:pointer">🖼️ 앨범에서 고르기<input type="file" id="camPick" accept="image/*" multiple hidden></label>
+    </div>
+    <input id="camTitle" placeholder="문서 제목 (예: 토목 영어 교재 3장)" maxlength="80" value="${esc(CAM.title)}">
+    <select id="camTarget"><option value="">새 문서로 저장</option>${EB.myBooks.filter(b => !b.ocr).map(b => `<option value="${esc(b.id)}" ${CAM.target === b.id ? "selected" : ""}>'${esc(b.title)}' 뒤에 이어 붙이기</option>`).join("")}</select>
+    <div class="bar"><button class="btn primary" data-act="cam-save" ${n ? "" : "disabled"}>글자 인식해서 E북에 저장</button><button class="btn" data-act="cam-cancel">취소</button></div>
+    <p class="muted cam-tip">글자 인식은 이 기기 안에서 처리돼요(사진을 인터넷으로 보내지 않아요). 한 장에 10~30초쯤 걸리고, 앱을 닫았다 열면 이어서 해요. 다 되면 책을 열어 <b>✍️ 고치기</b>로 틀린 글자를 바로잡고 <b>📄 내보내기</b>로 텍스트 파일을 만들 수 있어요.</p>
+  </div>`;
+}
+/* 내가 넣은 책: 글 고치기·텍스트로 내보내기 */
+function edParas(text) {
+  return splitLong(text.replace(/\r/g, "").split(/\n\s*\n/).map(b => b.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean));
+}
+async function ebExport() {
+  const t = EB.book.title, name = (t.replace(/[\\/:*?"<>|]+/g, " ").trim() || "문서") + ".txt";
+  const blob = new Blob(["﻿" + t + "\n\n" + EB.paras.join("\n\n") + "\n"], { type: "text/plain;charset=utf-8" });
+  const file = new File([blob], name, { type: "text/plain" });
+  if (isMobile() && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: t }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`'${name}' 파일로 저장했어요`);
+}
+
 async function importFile(file, open) {
   EB.busy = `'${file.name}' 여는 중…`; renderEbook();
   try {
@@ -1114,14 +1199,14 @@ const OCRQ = {
       } else img = src.files[i];
       book.ocrText[i] = await OCR.text(img);
       book.ocr.done = i + 1;
-      book.paras = reflowText(book.ocrText.join("\f"));
+      book.paras = (book.ocrBase || []).concat(reflowText(book.ocrText.join("\f")));
       book.words = countWords(book.paras);
       await IDB.put(book);
       const m = EB.myBooks.find(b => b.id === id); if (m) { m.ocr = { ...book.ocr }; m.words = book.words; }
       if (S.tab === "ebook" && EB.mode === "lib") renderEbook();
-      if (EB.mode === "read" && EB.book && EB.book.id === id && (i % 5 === 4 || i + 1 === book.ocr.total)) { EB.paras = book.paras; EB.pages = paginate(book.paras); renderReader(); }
+      if (EB.mode === "read" && !EB.edit && EB.book && EB.book.id === id && (i % 5 === 4 || i + 1 === book.ocr.total)) { EB.paras = book.paras; EB.pages = paginate(book.paras); renderReader(); }
     }
-    delete book.ocrText; book.ocr = null; book.updatedAt = Date.now();
+    delete book.ocrText; delete book.ocrBase; book.ocr = null; book.updatedAt = Date.now();
     await IDB.put(book); await IDB.del(id, "src");
     EB.myBooks = await IDB.list();
     EBSync.pushBook(book);
@@ -1213,8 +1298,10 @@ function renderEbook() {
     <div class="bar">
       <input type="search" id="ebQ" placeholder="책 제목 검색" value="${esc(EB.q)}" style="flex:1;min-width:160px">
       <label class="btn primary" style="cursor:pointer">＋ 파일 넣기<input type="file" id="ebFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label>
+      <label class="btn" style="cursor:pointer">📷 사진 찍기<input type="file" id="camShot" accept="image/*" capture="environment" hidden></label>
       <button class="btn" data-act="eb-paste">📋 붙여넣기</button>
     </div>
+    ${camHtml()}
     ${EB.paste ? `<div class="panel eb-paste">
       <input id="pasteTitle" placeholder="제목 (예: 카톡 대화, 기사 제목)" maxlength="80">
       <textarea id="pasteText" placeholder="카톡 대화, SNS 글, 기사 등을 여기에 붙여넣으세요"></textarea>
@@ -1222,7 +1309,7 @@ function renderEbook() {
     </div>` : ""}
     ${EB.busy ? `<div class="tip">⏳ ${esc(EB.busy)}</div>` : ""}
     ${ST.libHtml()}
-    <div class="drop-hint">PDF·EPUB·TXT·워드(.docx)·웹페이지·사진을 넣거나 이 화면에 끌어다 놓으세요. 스캔 PDF와 사진은 <b>글자 인식</b>으로 자동 변환돼요(영어+한국어).</div>
+    <div class="drop-hint">PDF·EPUB·TXT·워드(.docx)·웹페이지·사진을 넣거나 이 화면에 끌어다 놓으세요. 스캔 PDF와 사진은 <b>글자 인식</b>으로 자동 변환돼요(영어+한국어). 폰에서는 <b>📷 사진 찍기</b>로 교재·안내문을 바로 찍어 문서로 만들 수 있어요.</div>
     <div class="tip">📖 책을 읽다가 <b>모르는 단어를 누르면</b> 설명 창이 떠요. <b>★ 단어장에 담기</b>를 누르면 그 문장과 함께 저장돼요. 태블릿에서는 <b>✏️ 펜</b>으로 형광펜·밑줄·필기를 할 수 있어요.</div>
     ${noPc ? `<div class="soon">💻 PC의 <b>'영어 문서'</b> 폴더에 있는 책들은 PC에서 프로그램(index.html)을 열면 서재에 나타나요. 여기서 넣은 책은 ${EBSync.on ? "<b>PC·폰·태블릿에 함께 저장</b>돼요." : "이 기기에 저장돼요."}</div>` : ""}
     ${cats.map(c => `<h3 class="eb-cat">${esc(c)} <small>${all.filter(b => b.cat === c).length}권</small></h3>
@@ -1234,6 +1321,16 @@ function renderEbook() {
 const PEN_COLORS = { pen: ["#1d4ed8", "#dc2626", "#111827", "#059669"], hl: ["#fde047", "#86efac", "#f9a8d4", "#93c5fd"], ul: ["#dc2626", "#1d4ed8", "#059669", "#7c3aed"] };
 function renderReader() {
   const el = $("#view-ebook"), total = EB.pages.length;
+  if (EB.edit) {
+    el.innerHTML = `<div class="eb-top"><button class="btn sm" data-act="eb-edit-cancel">‹ 돌아가기</button><b class="eb-title">✍️ 글 고치기</b></div>
+    <div class="panel eb-paste eb-edit">
+      <input id="edTitle" value="${esc(EB.book.title)}" maxlength="80" placeholder="제목">
+      <textarea id="edText">${esc(EB.paras.join("\n\n"))}</textarea>
+      <p class="muted cam-tip">문단 사이는 빈 줄로 나눠요. 글을 고치면 이 책에 해 둔 형광펜·밑줄·필기 위치가 어긋날 수 있어요.</p>
+      <div class="bar"><button class="btn primary" data-act="eb-edit-save">저장</button><button class="btn" data-act="eb-edit-cancel">취소</button></div>
+    </div>`;
+    return;
+  }
   const fi = Math.min(Math.max(settings.ebFont ?? 2, 0), EB_FONTS.length - 1);
   const spread = isSpread();
   if (spread && EB.page % 2) EB.page--;
@@ -1254,6 +1351,7 @@ function renderReader() {
       <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
       <button class="btn sm" data-act="eb-read" title="이 페이지 읽어 주기">🔊</button>
       <button class="btn sm" data-act="stop" title="정지">■</button>
+      ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">✍️ 고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">📄 내보내기</button>` : ""}
     </div>
     ${EB.pen ? `<div class="pen-bar ${spread ? "wide" : ""}">
       ${tools.map(([k, n]) => `<button class="btn sm ${EB.tool === k ? "on" : ""}" data-act="pen-tool" data-t="${k}">${n}</button>`).join("")}
@@ -1530,10 +1628,25 @@ document.addEventListener("click", ev => {
   switch (d.act) {
     case "settings": $("#settings").classList.toggle("on"); break;
     case "pop-close": closePop(); break;
-    case "eb-lib": TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
+    case "eb-lib": EB.edit = false; TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
     case "eb-prev": ebGo(EB.page - 1); break;
     case "eb-next": ebGo(EB.page + 1); break;
     case "eb-font": settings.ebFont = Math.min(Math.max((settings.ebFont ?? 2) + (+d.d), 0), EB_FONTS.length - 1); saveSettings(); renderReader(); break;
+    case "cam-move": { const i = +d.i, j = i + (+d.d); if (CAM.shots[j]) { [CAM.shots[i], CAM.shots[j]] = [CAM.shots[j], CAM.shots[i]]; renderEbook(); } break; }
+    case "cam-del": { const [x] = CAM.shots.splice(+d.i, 1); if (x) URL.revokeObjectURL(x.url); renderEbook(); break; }
+    case "cam-cancel": camReset(); renderEbook(); break;
+    case "cam-save": camSave(); break;
+    case "eb-edit": if (EB.book && EB.book.mine) { TTS.stop(); EB.pen = false; EB.edit = true; renderReader(); window.scrollTo(0, 0); } break;
+    case "eb-edit-cancel": EB.edit = false; renderReader(); break;
+    case "eb-edit-save": {
+      const paras = edParas(($("#edText") || {}).value || ""), title = (($("#edTitle") || {}).value || "").trim() || EB.book.title;
+      if (!paras.length) { toast("글이 비어 있어요"); break; }
+      (async () => { const b = await IDB.get(EB.book.id); if (!b) { toast("저장된 문서를 찾지 못했어요"); return; }
+        Object.assign(b, { title, paras, words: countWords(paras) }); EB.edit = false;
+        await saveMyBook(b, true); toast("고친 내용을 저장했어요"); })();
+      break;
+    }
+    case "eb-export": if (EB.book && EB.book.mine) ebExport(); break;
     case "eb-paste": EB.paste = !EB.paste; renderEbook(); if (EB.paste) setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 0); break;
     case "eb-paste-save": {
       const text = ($("#pasteText") || {}).value || "", title = (($("#pasteTitle") || {}).value || "").trim() || "붙여넣은 글 " + new Date().toLocaleString("ko-KR");
@@ -1623,10 +1736,13 @@ document.addEventListener("change", ev => {
   else if (t.id === "voiceSel") { settings.voice = t.value; saveSettings(); TTS.speak("Hello, nice to meet you."); }
   else if (t.id === "clickSpeak") { settings.clickSpeak = t.checked; saveSettings(); }
   else if (t.id === "ebFile" && t.files.length) { const fs = [...t.files]; t.value = ""; importFiles(fs); }
+  else if ((t.id === "camShot" || t.id === "camPick") && t.files.length) { const fs = [...t.files]; t.value = ""; camAdd(fs); }
+  else if (t.id === "camTarget") CAM.target = t.value;
   else if (t.id === "ebSlider") ebGo(+t.value - 1);
 });
 let qTimer;
 document.addEventListener("input", ev => {
+  if (ev.target.id === "camTitle") CAM.title = ev.target.value;
   if (ev.target.id === "ebQ") { EB.q = ev.target.value; const pos = ev.target.selectionStart; renderEbook(); const n = $("#ebQ"); n.focus(); n.setSelectionRange(pos, pos); }
   if (ev.target.id === "ebSlider") { const pg = document.querySelector(".eb-pg b"); if (pg) pg.textContent = ev.target.value; }
 });
