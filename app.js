@@ -1,0 +1,1682 @@
+"use strict";
+/* =====================================================================
+   영단어 아하! — 앱 코드
+   데이터:
+     data/index.js   표제어 2만 개 (빈도순, 발음)
+     data/en-XX.js   WordNet 영어 뜻 (필요할 때 불러옴)
+     data/ko-XXX.js  한국어 뜻·예문 간단판 (빈도순으로 계속 추가)
+     words.js        상세판 (뜻별 느낌·아하 그림·어원·예문 5개 이상)
+   ===================================================================== */
+const CATS = [["all","전체"],["talk","회화"],["toeic","토익"],["elem","초등"],["mid","중등"],["high","고등"]];
+/* 분류는 공개 단어 목록 기준 (data/cats.js, _build/build_cats.py):
+   회화 = 영화·드라마 자막 빈도 상위 3,000 / 토익 = TOEIC Service List
+   초등·중등·고등 = 2022 개정 영어과 교육과정 기본 어휘 (*·**·표시 없음) */
+const CATMAP = Object.create(null);
+for (const [k, v] of Object.entries((window.VOCAB && VOCAB.catWords) || {}))
+  for (const w of v.split(" ")) (CATMAP[w] = CATMAP[w] || []).push(k);
+const CAT_NAME = Object.fromEntries(CATS);
+const LV = { 1: "입문", 2: "기초", 3: "중급", 4: "상급", 5: "고급" };
+const LVS = [["all", "전체 단계"], ["1", "1단계 입문"], ["2", "2단계 기초"], ["3", "3단계 중급"], ["4", "4단계 상급"], ["5", "5단계 고급"], ["12", "1~2단계"], ["123", "1~3단계"], ["45", "4~5단계"]];
+const TIERS = [["all","전체 2만"],["1000","🔥 필수 1,000"],["3000","🔥 필수 3,000"],["5000","핵심 5,000"],["10000","중급 1만"]];
+const $ = s => document.querySelector(s);
+const MOBILE_MQ = "(max-width:820px), (pointer:coarse) and (max-width:1400px)";
+const TABLET_MQ = "(pointer:coarse) and (min-width:600px) and (min-height:600px) and (max-width:1400px)";
+const isMobile = () => matchMedia(MOBILE_MQ).matches;
+
+/* ===================== 표제어 ===================== */
+const ENTRIES = VOCAB.index.split("\n").map((line, i) => {
+  const [w, ipa, z] = line.split("\t");
+  return { w, ipa, zipf: +z, rank: i + 1, lv: VOCAB.levels ? +VOCAB.levels[i] || 0 : 0 };
+});
+const MAP = new Map(ENTRIES.map(e => [e.w, e]));
+function ensureEntry(w) {
+  let e = MAP.get(w);
+  if (!e) { e = { w, ipa: "", zipf: 0, rank: null }; ENTRIES.push(e); MAP.set(w, e); }
+  return e;
+}
+const DICT = {};
+WORDS.forEach(d => {
+  DICT[d.w] = d;
+  const e = ensureEntry(d.w);
+  e.detail = d;
+  if (d.ipa) e.ipa = d.ipa;
+});
+function applyDetail() {
+  for (const w in VOCAB.detail) {
+    const d = Object.assign({ w }, VOCAB.detail[w]);
+    DICT[w] = d;
+    const e = ensureEntry(w); e.detail = d; e._s = null;
+  }
+}
+function applyKo() {
+  for (const w in VOCAB.ko) { const e = ensureEntry(w); e.ko = VOCAB.ko[w]; e._s = null; }
+}
+
+/* 뜻 정보 (상세판 > 간단판 > 없음) */
+function senses(e) {
+  if (!e) return null;
+  if (e._s) return e._s;
+  if (e.detail) e._s = e.detail.senses;
+  else if (e.ko) e._s = e.ko.s.map((x, i) => ({ pos: x[0], ko: x[1], main: i === 0, ex: x[2] ? [[x[2], x[3] || ""]] : [] }));
+  else return null;
+  return e._s;
+}
+const hasKo = e => !!(e && (e.detail || e.ko));
+function mainKo(e) { const s = senses(e); if (!s) return ""; return (s.find(x => x.main) || s[0]).ko; }
+function allKo(e) { const s = senses(e); return s ? s.map(x => x.ko).join(" / ") : ""; }
+function exOf(e) { const s = senses(e); return s ? s.flatMap(x => x.ex) : []; }
+function catsOf(e) { return CATMAP[e.w] || []; }
+function lvOf(e) { if (e.lv) return e.lv; const r = e.rank || 99999; return r <= 1000 ? 1 : r <= 2500 ? 2 : r <= 5000 ? 3 : r <= 10000 ? 4 : 5; }
+function freqInfo(e) {
+  const r = e.rank || 999999;
+  const b = r <= 1000 ? [5, "매일 쓰는 필수 단어"] : r <= 3000 ? [4, "주로 쓰는 단어"] :
+            r <= 6000 ? [3, "자주 쓰는 편"] : r <= 12000 ? [2, "글·시험에서 주로 쓰는 단어"] : [1, "드물게 쓰는 단어"];
+  return { stars: b[0], label: b[1], hot: r <= 3000, rank: e.rank };
+}
+const starStr = n => "★".repeat(n) + "☆".repeat(5 - n);
+
+/* ===================== 파일 불러오기 ===================== */
+const loaded = {};
+function loadScript(src) {
+  if (loaded[src]) return loaded[src];
+  return loaded[src] = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error(src)); };
+    document.head.appendChild(s);
+  });
+}
+const enChunk = e => e.rank ? `data/en-${String(Math.floor((e.rank - 1) / 2000)).padStart(2, "0")}.js` : null;
+async function loadEn(e) { const f = enChunk(e); if (f) { try { await loadScript(f); } catch (x) {} } return VOCAB.en[e.w] || []; }
+async function loadAllKo() {
+  try { await loadScript("data/ko-files.js"); } catch (e) {}
+  try { await loadScript("data/detail-files.js"); } catch (e) {}
+  const all = [...(VOCAB.koFiles || []), ...(VOCAB.detailFiles || [])];
+  await Promise.all(all.map(f => loadScript("data/" + f).catch(() => {})));
+  applyKo(); applyDetail();
+}
+
+/* ===================== 저장소 (이 기기 + Claude 계정 동기화) ===================== */
+const local = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+let wb = local.get("vocab.wordbook.v1", {});
+const settings = Object.assign({ voice: "", rate: 0.9, clickSpeak: true }, local.get("vocab.settings.v1", {}));
+const saveSettings = () => local.set("vocab.settings.v1", settings);
+function saveWb() { local.set("vocab.wordbook.v1", wb); Sync.push(); }
+
+function setSyncState(s) {
+  const map = {
+    local:   ["💾 이 기기", "단어장이 이 기기(브라우저)에만 저장됩니다. Claude에서 열면 PC·폰이 자동으로 동기화돼요."],
+    connect: ["⏳ 연결 중", "계정 저장소에 연결하는 중입니다."],
+    cloud:   ["☁️ 동기화", "단어장이 내 Claude 계정에 저장되어 PC·폰에서 똑같이 보입니다."],
+    offline: ["⚠️ 오프라인", "계정 저장소에 연결하지 못했어요. 이 기기에 먼저 저장하고, 연결되면 다시 맞춥니다."]
+  };
+  $("#sync").textContent = map[s][0];
+  $("#sync").classList.toggle("cloud", s === "cloud");
+  $("#syncNote").textContent = map[s][1];
+}
+const Sync = {
+  mode: "local", ref: null, writing: false, dirty: false, timer: null,
+  async init() {
+    if (!window.claude || typeof window.claude.use !== "function") return;
+    try {
+      const [db, user] = await Promise.all([claude.use("db"), claude.use("user")]);
+      if (!db || !user) return;
+      const id = await user.id();
+      if (!id) return;
+      this.ref = db.doc("data/users/" + id + "/vocab");
+      EBSync.start(db, id);
+      StudySync.start(db, id);
+      SrsSync.start(db, id);
+      setSyncState("connect");
+      let first = true;
+      const timeout = setTimeout(() => { if (first) setSyncState("offline"); }, 10000);
+      this.ref.onSnapshot(snap => {
+        if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+        const remote = snap.exists ? JSON.parse(JSON.stringify(snap.data().words || {})) : {};
+        if (first) {
+          first = false; clearTimeout(timeout); this.mode = "cloud"; setSyncState("cloud");
+          let changed = !snap.exists;
+          for (const k in wb) if (!remote[k]) { remote[k] = wb[k]; changed = true; }
+          wb = remote; local.set("vocab.wordbook.v1", wb); refreshSaved();
+          if (changed) this.push();
+          return;
+        }
+        if (this.dirty || this.writing) return;
+        wb = remote; local.set("vocab.wordbook.v1", wb); refreshSaved();
+      }, err => {
+        clearTimeout(timeout); this.mode = "local";
+        setSyncState(err && err.code === "unavailable" ? "offline" : "local");
+      });
+    } catch (e) {}
+  },
+  push() {
+    if (this.mode !== "cloud") return;
+    this.dirty = true; clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), 500);
+  },
+  async flush() {
+    if (this.writing || !this.dirty) return;
+    this.writing = true; this.dirty = false;
+    try { await this.ref.set({ words: wb, updatedAt: Date.now() }); }
+    catch (e) {
+      if (e && e.code === "unavailable") { this.dirty = true; setTimeout(() => this.flush(), 1500 + Math.random() * 1500); }
+      else if (e && e.code === "quota_exceeded") toast("계정 저장 공간이 가득 찼어요. 외운 단어를 정리해 주세요.");
+      else { this.mode = "local"; setSyncState("offline"); }
+    }
+    this.writing = false;
+    if (this.dirty) this.flush();
+  }
+};
+
+/* ===================== 유틸 ===================== */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+/* 변화형 → 기본형 */
+function lemma(raw) {
+  let w = raw.toLowerCase().replace(/’/g, "'");
+  if (w.endsWith("'s")) w = w.slice(0, -2);
+  if (w.includes("'")) { // 줄임말: don't→do, can't→can, won't→will, I'm→i, you're→you
+    const SP = { "won't": "will", "can't": "can", "shan't": "shall", "ain't": "be" };
+    if (SP[w]) return SP[w];
+    w = w.endsWith("n't") ? w.slice(0, -3) : w.split("'")[0];
+  }
+  const ex = VOCAB.exc[w];
+  if (ex && MAP.has(ex)) { const a = MAP.get(ex), b = MAP.get(w); if (!b || (a.rank || 1e9) < (b.rank || 1e9)) return ex; }
+  if (MAP.has(w)) return w;
+  const c = [];
+  if (w.endsWith("ies") || w.endsWith("ied")) c.push(w.slice(0, -3) + "y");
+  if (w.endsWith("ves")) c.push(w.slice(0, -3) + "f", w.slice(0, -3) + "fe");
+  if (w.endsWith("es")) c.push(w.slice(0, -2));
+  if (w.endsWith("s")) c.push(w.slice(0, -1));
+  if (w.endsWith("ed")) c.push(w.slice(0, -2), w.slice(0, -1));
+  if (w.endsWith("ing")) c.push(w.slice(0, -3), w.slice(0, -3) + "e");
+  if (w.endsWith("ier") || w.endsWith("iest")) c.push(w.replace(/i(er|est)$/, "y"));
+  if (w.endsWith("er")) c.push(w.slice(0, -2), w.slice(0, -1));
+  if (w.endsWith("est")) c.push(w.slice(0, -3), w.slice(0, -2));
+  if (w.endsWith("ly")) c.push(w.slice(0, -2));
+  const m = w.match(/^(.*?)([bcdfgklmnprstvz])\2(ed|ing|er|est)$/);
+  if (m) c.push(m[1] + m[2]);
+  for (const x of c) if (MAP.has(x)) return x;
+  return w;
+}
+
+const TOK_RE = /[A-Za-z]+(?:['’][A-Za-z]+)*(?:-[A-Za-z]+)*/g;
+function tok(text, hl) {
+  text = String(text);
+  let out = "", last = 0;
+  text.replace(TOK_RE, (m, off) => {
+    out += esc(text.slice(last, off));
+    const lw = lemma(m);
+    const cls = ["tok"];
+    if (wb[lw]) cls.push("saved");
+    if (hl && lw === hl) cls.push("hl");
+    out += `<span class="${cls.join(" ")}" data-w="${esc(lw)}">${esc(m)}</span>`;
+    last = off + m.length;
+    return m;
+  });
+  return out + esc(text.slice(last));
+}
+function rich(text, hl) {
+  return String(text).split(/\*([^*]+)\*/).map((s, i) => i % 2 ? `<i class="orig">${esc(s)}</i>` : tok(s, hl)).join("");
+}
+
+let toastTimer;
+function toast(msg, actLabel, fn) {
+  const t = $("#toast");
+  t.innerHTML = `<span>${esc(msg)}</span>${actLabel ? `<button>${esc(actLabel)}</button>` : ""}`;
+  if (actLabel) t.querySelector("button").onclick = () => { fn(); t.classList.remove("show"); };
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3000);
+}
+
+/* ===================== 음성 ===================== */
+const TTS = {
+  ok: "speechSynthesis" in window,
+  voices: [],
+  load() {
+    if (!this.ok) return;
+    this.voices = speechSynthesis.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
+    const sel = $("#voiceSel");
+    sel.innerHTML = `<option value="">기본 영어 음성</option>` +
+      this.voices.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join("");
+    sel.value = this.voices.some(v => v.name === settings.voice) ? settings.voice : "";
+  },
+  voice() { return this.voices.find(v => v.name === settings.voice) || this.voices.find(v => /en-US/i.test(v.lang)) || this.voices[0]; },
+  utter(text) {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = this.voice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+    u.rate = settings.rate;
+    return u;
+  },
+  speak(text) {
+    if (!this.ok) { toast("이 브라우저는 음성 읽기를 지원하지 않아요"); return; }
+    speechSynthesis.cancel(); speechSynthesis.speak(this.utter(text));
+  },
+  speakAll(list, onEach) {
+    if (!this.ok) { toast("이 브라우저는 음성 읽기를 지원하지 않아요"); return; }
+    speechSynthesis.cancel();
+    list.forEach((text, i) => {
+      const u = this.utter(text);
+      u.onstart = () => onEach && onEach(i);
+      if (i === list.length - 1) u.onend = () => onEach && onEach(-1);
+      speechSynthesis.speak(u);
+    });
+  },
+  stop() { if (this.ok) speechSynthesis.cancel(); }
+};
+
+/* ===================== 단어장 ===================== */
+function addWord(w, ctx, extra) { wb[w] = Object.assign({ w, ctx: ctx || "", at: Date.now(), known: false }, extra || {}); saveWb(); refreshSaved(); }
+function removeWord(w) { delete wb[w]; saveWb(); refreshSaved(); }
+function refreshSaved() {
+  document.querySelectorAll(".tok").forEach(t => t.classList.toggle("saved", !!wb[t.dataset.w]));
+  document.querySelectorAll(".wbCount").forEach(b => b.textContent = Object.keys(wb).length);
+  const hb = $("#addHead");
+  if (hb && S.sel) hb.textContent = wb[S.sel] ? "✓ 단어장에 있음" : "★ 단어장에 담기";
+  if (S.tab === "wb") renderWordbook();
+}
+/* ===================== 단어 설명 창 ===================== */
+let POP = null; // { w, ctx, raw }
+function onWordClick(w, ctx, raw, anchor) {
+  if (settings.clickSpeak) TTS.speak(raw);
+  POP = { w, ctx, raw };
+  renderPop(anchor);
+}
+function closePop() { POP = null; $("#pop").classList.remove("on"); $("#popBg").classList.remove("on"); }
+function renderPop(anchor) {
+  if (!POP) return;
+  const pop = $("#pop"), e = MAP.get(POP.w), ss = e ? senses(e) : null, f = e ? freqInfo(e) : null;
+  const saved = !!wb[POP.w];
+  pop.innerHTML = `
+    <div class="pop-head">
+      <span class="pop-word">${esc(POP.w)}</span>
+      <button class="icon-btn sm" data-say="${esc(POP.w)}" title="발음 듣기">🔊</button>
+      <span class="ipa">${esc(e && e.ipa || "")}</span>
+      <button class="pop-x" data-act="pop-close" title="닫기">✕</button>
+    </div>
+    ${POP.raw.toLowerCase().replace(/’/g, "'") !== POP.w ? `<div class="pop-form">'${esc(POP.raw)}'${/['’]/.test(POP.raw) ? " (줄임말)" : ""}의 기본형</div>` : ""}
+    ${f ? `<div class="pop-freq"><span class="stars">${starStr(f.stars)}</span> ${f.hot ? "🔥 " : ""}${f.label}${f.rank ? ` · ${f.rank.toLocaleString()}위` : ""}</div>` : ""}
+    <div class="pop-body">
+      ${ss ? `<ol class="pop-senses">${ss.slice(0, 4).map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(s.ko)}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>
+        ${ss.length > 4 ? `<div class="muted pop-more">외 ${ss.length - 4}개 뜻은 '자세히 보기'에서</div>` : ""}
+        ${ss[0].ex[0] ? `<div class="pop-ex"><b>예문</b> ${esc(ss[0].ex[0][0])}<br><span class="muted">${esc(ss[0].ex[0][1])}</span></div>` : ""}`
+      : `<div id="popEn" class="muted">${e ? "한국어 뜻은 준비 중이에요. 영어 뜻풀이 불러오는 중…" : "단어 목록(2만 개)에 없는 단어예요."}</div>`}
+      ${ST.popHtml(e)}
+    </div>
+    ${POP.ctx ? `<div class="pop-ctx"><b>📌 이 문장에서</b> ${esc(POP.ctx)} <button class="icon-btn sm" data-say="${esc(POP.ctx)}" title="문장 듣기">🔊</button></div>` : ""}
+    <div class="pop-actions">
+      <button class="btn ${saved ? "" : "primary"}" data-act="pop-add">${saved ? "✓ 단어장에 있음 · 빼기" : "★ 단어장에 담기"}</button>
+      ${e ? `<button class="btn" data-act="pop-detail">자세히 보기 ›</button>`
+          : `<a class="btn" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(POP.w)}" target="_blank" rel="noopener">네이버 사전 ↗</a>`}
+    </div>
+    ${e && e.rank ? `<div class="pop-sub">${ST.popBtn(POP.w)}</div>` : ""}`;
+  pop.classList.add("on");
+  if (isMobile()) { $("#popBg").classList.add("on"); pop.style.left = pop.style.top = ""; }
+  else if (anchor) {
+    const r = anchor.getBoundingClientRect(), W = Math.min(360, window.innerWidth - 24);
+    pop.style.width = W + "px";
+    let left = Math.min(Math.max(12, r.left), window.innerWidth - W - 12);
+    const h = pop.offsetHeight;
+    let top = r.bottom + 8;
+    if (top + h > window.innerHeight - 12 && r.top - h - 8 > 12) top = r.top - h - 8;
+    pop.style.left = left + "px"; pop.style.top = Math.max(12, top) + "px";
+  }
+  if (!ss && e) loadEn(e).then(defs => {
+    if (!POP || POP.w !== e.w) return;
+    const b = $("#popEn"); if (!b) return;
+    b.innerHTML = defs.length
+      ? `한국어 뜻은 준비 중이에요. 영어 뜻풀이:<ol class="pop-senses">${defs.slice(0, 3).map(([p, d]) => `<li><span class="pos">${esc(p)}</span> ${esc(d)}</li>`).join("")}</ol>`
+      : "한국어 뜻은 준비 중이에요.";
+  });
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest(".tok");
+  if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  if (ST.mode && t.closest("#reader")) { const s = t.closest(".sent"); if (s) ST.pick(s); return; }   // 따라 읽기·문장 구조 모드: 단어 대신 문장 고르기
+  const ctxEl = t.closest("[data-ctx]");
+  onWordClick(t.dataset.w, ctxEl ? ctxEl.dataset.ctx : "", t.textContent, t);
+}, true);
+
+/* ===================== 상태 ===================== */
+const S = { tab: "study", cat: "all", tier: "all", lv: "all", q: "", sel: null, showKo: true, wbFilter: "all", sort: "freq", koOnly: false, shown: 100 };
+let LIST = [];
+
+/* ===================== 학습: 목록 ===================== */
+function filtered() {
+  const q = S.q.trim().toLowerCase();
+  const isKoQ = /[가-힣]/.test(q);
+  const lim = S.tier === "all" ? Infinity : +S.tier;
+  let list = ENTRIES.filter(e =>
+    (S.cat === "all" || catsOf(e).includes(S.cat)) &&
+    (S.lv === "all" || S.lv.includes(String(lvOf(e)))) &&
+    ((e.rank || 1e9) <= lim) &&
+    (!S.koOnly || hasKo(e)) &&
+    (!q || (isKoQ ? allKo(e).includes(q) : e.w.includes(q))));
+  if (S.sort === "abc") list.sort((a, b) => a.w.localeCompare(b.w));
+  else if (S.sort === "lvAsc") list.sort((a, b) => lvOf(a) - lvOf(b) || (a.rank || 1e9) - (b.rank || 1e9));
+  else if (S.sort === "lvDesc") list.sort((a, b) => lvOf(b) - lvOf(a) || (a.rank || 1e9) - (b.rank || 1e9));
+  else list.sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9));
+  if (q && !isKoQ) list.sort((a, b) => (b.w === q) - (a.w === q) || (b.w.startsWith(q)) - (a.w.startsWith(q)));
+  return list;
+}
+function renderChips() {
+  $("#chips").innerHTML = CATS.map(([k, n]) => {
+    const c = k === "all" ? ENTRIES.length : ENTRIES.filter(e => catsOf(e).includes(k)).length;
+    if (!c) return "";   // 목록 파일이 아직 없는 분류는 숨김
+    return `<button class="chip ${S.cat === k ? "on" : ""}" data-cat="${k}">${n}<small>${c.toLocaleString()}</small></button>`;
+  }).join("");
+}
+function itemHtml(e) {
+  const f = freqInfo(e), ko = mainKo(e), n = senses(e) ? senses(e).length : 0;
+  const emo = e.detail && e.detail.scene ? [...e.detail.scene[e.detail.scene.length - 1][0]][0] : "";
+  return `<li class="item ${S.sel === e.w ? "on" : ""}" data-id="${esc(e.w)}" data-ctx="">
+      <span class="emo">${emo || `<span class="rk">${e.rank ? e.rank.toLocaleString() : "-"}</span>`}</span>
+      <span class="txt"><span class="hw">${esc(e.w)}${f.hot ? ` <span class="hot" title="주로 쓰는 단어">🔥</span>` : ""}${e.detail ? ` <span class="dbadge" title="상세판">상세</span>` : ""}</span>
+        <span class="ko">${ko ? esc(ko) + (n > 1 ? ` <b class="nsense">외 ${n - 1}개 뜻</b>` : "") : `<span class="pending">한국어 뜻 준비 중</span>`}</span></span>
+      <span class="side"><span class="lvb lv${lvOf(e)}" title="난이도 ${lvOf(e)}단계 ${LV[lvOf(e)]}">${lvOf(e)}단계</span><span class="stars" title="${f.label}">${starStr(f.stars)}</span></span><span class="chev">›</span>
+    </li>`;
+}
+function renderList(reset = true) {
+  if (reset) { LIST = filtered(); S.shown = 100; }
+  const withKo = ENTRIES.filter(hasKo).length;
+  $("#count").textContent = `${LIST.length.toLocaleString()}개 단어 (한국어 뜻 ${withKo.toLocaleString()}개 · 상세판 ${ENTRIES.filter(e => e.detail).length.toLocaleString()}개) · ★ = 실제 사용 빈도`;
+  const SRC = { talk: "영화·드라마 자막에 많이 나오는 단어 3,000개 (OpenSubtitles 빈도, FrequencyWords)",
+    toeic: "TOEIC Service List 1.1 (Browne & Culligan, CC BY-SA 4.0)",
+    elem: "2022 개정 영어과 교육과정 기본 어휘 중 초등 권장(*) 800개",
+    mid: "2022 개정 영어과 교육과정 기본 어휘 중 중학교·고교 공통 권장(**) 1,200개",
+    high: "2022 개정 영어과 교육과정 기본 어휘 중 고교 선택과목 권장 1,000개" };
+  if (SRC[S.cat]) $("#count").textContent += ` · 분류 기준: ${SRC[S.cat]}`;
+  $("#list").innerHTML = LIST.slice(0, S.shown).map(itemHtml).join("") +
+    (LIST.length > S.shown ? `<li class="more"><button class="btn" data-act="more">더 보기 (${(LIST.length - S.shown).toLocaleString()}개 남음)</button></li>` : "") ||
+    `<li class="empty">검색 결과가 없어요</li>`;
+  if (!LIST.length) $("#list").innerHTML = `<li class="empty">검색 결과가 없어요</li>`;
+  if (!isMobile() && reset && LIST.length && !LIST.some(e => e.w === S.sel)) select(LIST[0].w, false);
+}
+function select(w, open = true) {
+  S.sel = w;
+  TTS.stop();
+  document.querySelectorAll("#list .item").forEach(li => li.classList.toggle("on", li.dataset.id === w));
+  renderDetail();
+  if (isMobile() && open) { document.body.classList.add("m-detail"); window.scrollTo(0, 0); }
+}
+function closeDetail() { document.body.classList.remove("m-detail"); TTS.stop(); }
+
+function sceneHtml(scene) {
+  if (!scene) return "";
+  return `<div class="scene">${scene.map((f, i) => `
+    ${i ? `<span class="arrow" style="animation-delay:${i * .35 - .1}s">➜</span>` : ""}
+    <div class="frame" style="animation-delay:${i * .35}s"><span class="em">${esc(f[0])}</span><span class="cap">${esc(f[1])}</span></div>`).join("")}</div>`;
+}
+
+/* ===================== 학습: 상세 ===================== */
+function heroHtml(e) {
+  const f = freqInfo(e), ss = senses(e) || [], cats = catsOf(e);
+  return `
+    <button class="back" data-act="back">‹ 단어 목록</button>
+    <div class="hero">
+      <div class="d-head" data-ctx="">
+        <div class="d-word">${tok(e.w)}</div>
+        <button class="icon-btn" data-say="${esc(e.w)}" title="발음 듣기">🔊</button>
+        <span class="ipa">${esc(e.ipa || "")}</span>
+      </div>
+      <div class="d-meta">
+        ${cats.map(c => `<span class="tag tag-${c}">${CAT_NAME[c]}</span>`).join("")}
+        <span class="lv lvb lv${lvOf(e)}">난이도 ${lvOf(e)}단계 · ${LV[lvOf(e)]}</span>
+        ${e.detail ? `<span class="dbadge">상세판</span>` : ss.length ? `<span class="lv">간단판</span>` : ""}
+      </div>
+      <div class="freq ${f.hot ? "hot" : ""}">
+        <span class="stars">${starStr(f.stars)}</span>
+        <b>${f.hot ? "🔥 " : ""}${f.label}</b>
+        <span class="muted">${f.rank ? `사용 빈도 ${f.rank.toLocaleString()}위 / 20,000` : "빈도 자료 없음"}</span>
+      </div>
+      ${ss.length ? `<ol class="sense-sum">
+        ${ss.map((s, i) => `<li data-act="jump" data-i="${i}"><span class="pos">${esc(s.pos)}</span> ${esc(s.ko)}${s.main ? ` <span class="main-badge">가장 많이 쓰는 뜻</span>` : ""}</li>`).join("")}
+      </ol>` : ""}
+      <div style="margin-top:12px"><button class="btn primary sm" id="addHead" data-act="add-head">${wb[e.w] ? "✓ 단어장에 있음" : "★ 단어장에 담기"}</button></div>
+    </div>`;
+}
+function sensesHtml(e) {
+  const ss = senses(e), d = e.detail;
+  let n = 0;
+  const total = ss.reduce((a, s) => a + s.ex.length, 0);
+  return `<div class="sec">
+      <h3>📚 뜻별로 보기 <small>${ss.length}개 뜻 · 예문 ${total}개</small></h3>
+      <div class="ex-tools">
+        <button class="btn sm" data-act="play-all">▶ 예문 전체 듣기</button>
+        <button class="btn sm" data-act="stop">■ 정지</button>
+        <label class="toggle"><input type="checkbox" id="showKo" ${S.showKo ? "checked" : ""}> 해석 보기 (끄면 가려지고, 눌러서 확인)</label>
+      </div>
+      <div id="exList" class="${S.showKo ? "" : "hide-ko"}">
+      ${ss.map((s, i) => `
+        <div class="sense ${s.main ? "is-main" : ""}" id="sense-${i}">
+          <div class="sense-head">
+            <span class="sense-no">${i + 1}</span>
+            <div style="flex:1">
+              <div class="sense-ko">${esc(s.ko)}</div>
+              <div class="sense-meta"><span class="pos">${esc(s.pos)}</span>${s.main ? `<span class="main-badge">🔥 가장 많이 쓰는 뜻</span>` : ""}</div>
+            </div>
+            ${s.ex.length > 1 ? `<button class="btn sm" data-act="play-sense" data-i="${i}">▶ 듣기</button>` : ""}
+          </div>
+          ${s.feel ? `<div class="feel" data-ctx=""><b>💬 이럴 때 써요</b><span>${rich(s.feel, e.w)}</span></div>` : ""}
+          <ol class="ex">
+            ${s.ex.map(([en, ko]) => `
+              <li data-ctx="${esc(en)}" data-n="${n++}">
+                <div class="en">${tok(en, e.w)}</div>
+                <button class="icon-btn sm" data-say="${esc(en)}" title="문장 듣기">🔊</button>
+                <div class="ko-tr" data-act="peek">${esc(ko)}</div>
+              </li>`).join("")}
+          </ol>
+        </div>`).join("")}
+      </div>
+      ${d ? "" : `<p class="soon">💡 이 단어는 <b>간단판</b>이에요. '이럴 때 써요' 설명·아하 그림·어원·예문 5개 이상의 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
+    </div>`;
+}
+function renderDetail() {
+  const el = $("#detail");
+  const e = MAP.get(S.sel);
+  if (!e) { el.innerHTML = `<div class="empty">목록에서 단어를 골라 보세요 👈</div>`; return; }
+  const d = e.detail, ss = senses(e);
+  let html = heroHtml(e);
+  if (d && d.scene) html += `<div class="sec">
+      <h3>💡 아하! 그림으로 보기 <button class="replay" data-act="replay">↻ 다시 보기</button></h3>
+      <div class="aha-card" id="ahaCard">${sceneHtml(d.scene)}
+        <div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, e.w)}</span></div></div></div>`;
+  if (ss) html += sensesHtml(e);
+  else html += `<div class="sec"><p class="soon">📝 이 단어의 한국어 뜻·예문은 아직 준비 중이에요. 자주 쓰는 단어부터 차례로 채우고 있어요.<br>
+      <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(e.w)}" target="_blank" rel="noopener">네이버 사전에서 바로 보기 ↗</a></p></div>`;
+  if (d && d.parts) html += `<div class="sec">
+      <h3>🧬 어원으로 쪼개 보기 <small>학습용 요약</small></h3>
+      <div class="parts">${d.parts.map((p, i) => `${i ? `<span class="plus">+</span>` : ""}<div class="part"><span class="p">${esc(p[0])}</span><span class="m">${esc(p[1])}</span></div>`).join("")}</div>
+      <p class="ety" data-ctx="">${rich(d.ety)}</p></div>`;
+  if (d && d.nuance) html += `<div class="sec">
+      <h3>🎯 비슷한 말과 차이 · 주의점</h3>
+      <p class="nuance" data-ctx="">${rich(d.nuance, e.w)}</p>
+      ${d.syn && d.syn.length ? `<p class="syn" data-ctx="" style="margin:12px 0 0"><span class="muted" style="font-size:.625rem">비슷한 말 </span>${d.syn.map(s => tok(s)).join(", ")}</p>` : ""}</div>`;
+  if (d && d.coll) html += `<div class="sec">
+      <h3>🔗 자주 쓰는 표현</h3>
+      <div class="colls">${d.coll.map(c => `<span class="coll" data-ctx="${esc(c)}"><span>${tok(c, e.w)}</span><button class="icon-btn sm" data-say="${esc(c)}">🔊</button></span>`).join("")}</div></div>`;
+  if (!d) html += `<div class="sec"><h3>🌐 영어 뜻풀이 <small>WordNet 영영사전</small></h3><div id="enDefs" class="endefs muted">불러오는 중…</div></div>`;
+  el.innerHTML = html;
+  if (!d) loadEn(e).then(defs => {
+    if (S.sel !== e.w) return;
+    const box = $("#enDefs"); if (!box) return;
+    box.classList.remove("muted");
+    box.innerHTML = defs.length
+      ? `<ol>${defs.map(([p, def]) => `<li data-ctx="${esc(def)}"><span class="pos">${esc(p)}</span> ${tok(def)}</li>`).join("")}</ol>`
+      : `<span class="muted">이 단어는 기능어(관사·전치사·대명사 등)라 영영사전 뜻풀이가 없어요.</span>`;
+  });
+}
+
+/* 복습 기록 동기화: data/users/<id>/srs 한 문서 (단어별 최신 기록이 이김) */
+const SrsSync = {
+  ref: null, timer: null, writing: false,
+  async start(db, uid) {
+    try {
+      this.ref = db.doc("data/users/" + uid + "/srs");
+      const d = await this.ref.get();
+      const remote = d.exists ? JSON.parse(JSON.stringify(d.data().s || {})) : {};
+      let changed = !d.exists;
+      for (const [w, x] of Object.entries(remote)) if (!srs[w] || (srs[w].t || 0) < (x.t || 0)) srs[w] = x;
+      for (const [w, x] of Object.entries(srs)) if (!remote[w] || (remote[w].t || 0) < (x.t || 0)) changed = true;
+      local.set("vocab.srs.v1", srs);
+      if (changed) this.push();
+      if (S.tab === "flash") renderFlash();
+    } catch (e) { this.ref = null; }
+  },
+  push() {
+    if (!this.ref) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(async () => {
+      if (this.writing) return this.push();
+      this.writing = true;
+      try { await this.ref.set({ s: srs, updatedAt: Date.now() }); } catch (e) {}
+      this.writing = false;
+    }, 2000);
+  }
+};
+
+/* ===================== 플래시카드 ===================== */
+const FC = { src: "filter", list: [], i: 0, flip: false };
+function cardsFrom(src) {
+  if (src === "wb") return Object.values(wb).sort((a, b) => b.at - a.at).map(x => MAP.get(x.w) || { w: x.w, ipa: "", ctx: x.ctx }).filter(e => lvOk(e, S.lv));
+  return filtered().filter(hasKo).slice(0, 300);
+}
+function startFlash() {
+  const now = Date.now(), cards = cardsFrom(FC.src);
+  const due = cards.filter(c => !srs[c.w] || srs[c.w].d <= now), later = cards.filter(c => srs[c.w] && srs[c.w].d > now);
+  later.sort((a, b) => srs[a.w].d - srs[b.w].d);
+  FC.list = [...due, ...later]; FC.due = due.length; FC.i = 0; FC.flip = false; FC.known = 0; renderFlash();
+}
+function srcLabel() { return `분류: ${CAT_NAME[S.cat]} · ${TIERS.find(t => t[0] === S.tier)[1]}${S.lv !== "all" ? " · " + LVS.find(t => t[0] === S.lv)[1] : ""}`; }
+const lvSelHtml = id => `<select id="${id}" title="난이도">${LVS.map(([k, n]) => `<option value="${k}" ${S.lv === k ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+function setLv(v) { S.lv = v; const s = $("#lvSel"); if (s) s.value = v; renderList(); }
+
+/* ===== 펼침 선택 버튼 (플래시카드·퀴즈): 버튼을 누르면 아래로 목록이 펼쳐짐 ===== */
+let DD = null;
+const lvOk = (e, k) => k === "all" || k.includes(String(lvOf(e)));
+function lvCounts(src) {
+  const saved = S.lv; S.lv = "all";
+  const base = (src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean) : filtered()).filter(hasKo);
+  S.lv = saved;
+  const out = {}; for (const [k] of LVS) out[k] = base.filter(e => lvOk(e, k)).length;
+  return out;
+}
+function ddHtml(id, label, opts, cur) {
+  return `<div class="dd ${DD === id ? "open" : ""}">
+    <button class="btn dd-btn" data-act="dd-toggle" data-dd="${id}">${label} <span class="dd-car">▾</span></button>
+    ${DD === id ? `<div class="dd-menu">${opts.map(([v, t, n]) => `<button class="dd-opt ${v === cur ? "on" : ""} ${n === 0 ? "empty" : ""}" data-act="dd-pick" data-dd="${id}" data-v="${v}">
+      <span>${v === cur ? "✓ " : ""}${esc(t)}</span>${n != null ? `<small>${n === 0 ? "카드 없음" : n.toLocaleString() + "장"}</small>` : ""}</button>`).join("")}</div>` : ""}
+  </div>`;
+}
+function srcDd(id, src) {
+  const opts = [["filter", "단어 학습 탭의 분류·빈도 필터"], ["wb", "내 단어장"]];
+  if (id === "qzSrc") opts.push(["ctx", "📝 문장 빈칸 — 단어장에 담긴 문장으로"]);
+  const label = src === "wb" ? "📒 내 단어장" : src === "ctx" ? (QZ.book ? "📖 이 책 문장 빈칸" : "📝 문장 빈칸") : "📚 " + srcLabel().replace(/ · [1-5~]+단계.*$/, "");
+  return ddHtml(id, label, opts, src);
+}
+function lvDd(id, src) {
+  const cnt = lvCounts(src);
+  return ddHtml(id, "🎚 " + LVS.find(t => t[0] === S.lv)[1], LVS.map(([k, n]) => [k, n, Math.min(cnt[k], src === "wb" ? 1e9 : 300)]), S.lv);
+}
+function ddPick(id, v) {
+  DD = null;
+  if (id === "fcSrc") { FC.src = v; startFlash(); }
+  else if (id === "qzSrc") { QZ.src = v; QZ.book = null; startQuiz(); }
+  else if (id === "fcLv") { setLv(v); startFlash(); }
+  else if (id === "qzLv") { setLv(v); startQuiz(); }
+}
+function ddRerender() { if (S.tab === "flash") renderFlash(); else if (S.tab === "quiz") renderQuiz(); }
+
+/* ===== 복습 간격 (몰라요·헷갈려요·알아요) — 이 기기 + 계정 동기화 ===== */
+const SRS_DAYS = [0, 1, 3, 7, 14, 30, 60];
+let srs = local.get("vocab.srs.v1", {});
+function srsSave() { local.set("vocab.srs.v1", srs); SrsSync.push(); }
+function srsRate(w, r) {
+  const now = Date.now(), cur = srs[w] || { b: 0, n: 0 };
+  let b = cur.b;
+  if (r === 0) b = 0; else if (r === 1) b = Math.max(1, Math.min(b, 2)); else b = Math.min(b + 1, SRS_DAYS.length - 1);
+  const due = r === 0 ? now + 60e3 : r === 1 ? now + 10 * 60e3 : now + SRS_DAYS[b] * 864e5;
+  srs[w] = { b, d: due, n: cur.n + 1, t: now }; srsSave();
+}
+const srsLabel = w => { const x = srs[w]; if (!x) return "처음 보는 카드"; if (x.b === 0) return "다시 볼 카드"; return `복습 ${x.b}단계 · ${x.d > Date.now() ? Math.ceil((x.d - Date.now()) / 864e5) + "일 뒤 복습" : "복습할 때"}`; };
+function renderFlash() {
+  const el = $("#view-flash");
+  const srcSel = srcDd("fcSrc", FC.src) + lvDd("fcLv", FC.src);
+  if (!FC.list.length) {
+    el.innerHTML = `<div class="bar">${srcSel}</div><div class="panel empty">카드가 없어요. ${FC.src === "wb" ? "먼저 영어 단어를 눌러 단어장에 담아 보세요." : S.lv !== "all" ? "이 단계에는 아직 한국어 뜻이 있는 단어가 없어요(상세판·한국어 뜻을 빈도순으로 채우는 중이라 높은 단계는 나중에 늘어나요). 다른 단계를 골라 보세요." : "다른 분류를 골라 보세요."}</div>`;
+    return;
+  }
+  const c = FC.list[FC.i], ss = senses(c), d = c.detail;
+  const ex = exOf(c)[0] || (c.ctx ? [c.ctx, ""] : null);
+  el.innerHTML = `
+    <div class="bar">${srcSel}
+      <button class="btn sm" data-act="fc-shuffle">🔀 섞기</button>
+      <span class="grow"></span><span class="muted fc-due">오늘 볼 카드 ${FC.due}장 · 알아요 ${FC.known || 0}</span>&nbsp;<b>${FC.i + 1}</b>&nbsp;/ ${FC.list.length}
+    </div>
+    <div class="progress"><i style="width:${(FC.i + 1) / FC.list.length * 100}%"></i></div>
+    <div class="panel fc-card" data-act="${FC.flip ? "" : "fc-flip"}" data-ctx="">
+      <div class="fc-meta"><span class="lvb lv${lvOf(c)}">${lvOf(c)}단계 ${LV[lvOf(c)]}</span><span class="muted">${srsLabel(c.w)}</span></div>
+      <div class="fc-word">${FC.flip ? tok(c.w) : esc(c.w)}</div>
+      <div style="display:flex;gap:10px;align-items:center">
+        <span class="ipa">${esc(c.ipa || "")}</span>
+        <button class="icon-btn" data-say="${esc(c.w)}">🔊</button>
+      </div>
+      ${FC.flip ? `
+        <div class="fc-back">
+          ${ss ? `<ol class="sense-sum fc-sum">${ss.map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(s.ko)}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>`
+            : `<p class="d-ko"><span class="muted">한국어 뜻 준비 중</span></p>`}
+          ${d && d.scene ? sceneHtml(d.scene) : ""}
+          ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, c.w)}</span></div>` : ""}
+          ${ex ? `<div class="fc-ex" data-ctx="${esc(ex[0])}">
+              <div style="flex:1"><div class="en">${tok(ex[0], c.w)}</div><div class="ko-tr">${esc(ex[1] || "")}</div></div>
+              <button class="icon-btn sm" data-say="${esc(ex[0])}">🔊</button></div>` : ""}
+        </div>` : `<p class="muted" style="margin-top:14px">카드를 누르면 뜻이 나와요</p>`}
+    </div>
+    ${FC.flip ? `<div class="fc-rate">
+      <button class="btn r0" data-act="fc-rate" data-r="0">😵 몰라요<small>1분 뒤 다시</small></button>
+      <button class="btn r1" data-act="fc-rate" data-r="1">🤔 헷갈려요<small>10분 뒤 다시</small></button>
+      <button class="btn r2" data-act="fc-rate" data-r="2">😎 알아요<small>${SRS_DAYS[Math.min(((srs[c.w] || {}).b || 0) + 1, SRS_DAYS.length - 1)]}일 뒤 복습</small></button>
+    </div>` : ""}
+    <div class="fc-nav">
+      <button class="btn" data-act="fc-prev">◀ 이전</button>
+      <button class="btn" data-act="fc-flip">${FC.flip ? "앞면" : "뒤집기"}</button>
+      <button class="btn primary" data-act="fc-next">다음 ▶</button>
+    </div>
+    <div class="kbd">키보드: Space 뒤집기 · 1 몰라요 · 2 헷갈려요 · 3 알아요 · ← → 이동 · Enter 발음${FC.src === "filter" ? " · 학습 탭의 분류·빈도 필터를 따라요 (최대 300장)" : ""}</div>`;
+}
+
+/* ===================== 퀴즈 ===================== */
+function fcRate(r) {
+  const c = FC.list[FC.i]; if (!c) return;
+  srsRate(c.w, r);
+  if (r === 2) FC.known = (FC.known || 0) + 1;
+  else { const again = FC.list.splice(FC.i, 1)[0]; FC.list.splice(Math.min(FC.i + (r === 0 ? 3 : 8), FC.list.length), 0, again); FC.i--; }
+  if (FC.due > 0 && r === 2) FC.due--;
+  FC.i = (FC.i + 1) % FC.list.length; FC.flip = false; renderFlash();
+}
+const QZ = { src: "filter", qs: [], i: 0, score: 0, picked: null, wrong: [], autoAdd: true, book: null };
+function startQuiz() {
+  if (QZ.src === "ctx") { QZ.qs = ST.ctxQs(QZ.book); QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = []; renderQuiz(); return; }
+  const pool = (QZ.src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean).filter(e => lvOk(e, S.lv)) : filtered()).filter(hasKo);
+  const others = ENTRIES.filter(hasKo);
+  QZ.qs = shuffle([...pool]).slice(0, 10).map(e => {
+    const right = mainKo(e);
+    const wrongs = shuffle(others.filter(x => x.w !== e.w && mainKo(x) !== right)).slice(0, 3).map(mainKo);
+    const choices = shuffle([right, ...wrongs]);
+    const exs = exOf(e);
+    return { e, choices, ans: choices.indexOf(right), ex: exs[Math.floor(Math.random() * exs.length)] };
+  });
+  QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = [];
+  renderQuiz();
+}
+function renderQuiz() {
+  const el = $("#view-quiz");
+  const bar = `<div class="bar">
+      ${srcDd("qzSrc", QZ.src)}${QZ.src === "ctx" ? "" : lvDd("qzLv", QZ.src)}
+      <button class="btn sm" data-act="qz-new">새 퀴즈</button>
+      <label class="toggle"><input type="checkbox" id="qzAuto" ${QZ.autoAdd ? "checked" : ""}> 틀린 단어 자동 담기</label>
+      <span class="grow"></span>${QZ.qs.length && QZ.i < QZ.qs.length ? `<span>${QZ.i + 1} / ${QZ.qs.length} · ⭐ ${QZ.score}</span>` : ""}
+    </div>`;
+  if (!QZ.qs.length) { el.innerHTML = bar + `<div class="panel empty">${QZ.src === "ctx" ? "출제할 문장이 없어요.<br>E북을 읽다가 단어를 <b>★ 담으면</b> 그 문장이 빈칸 문제로 나와요." : "출제할 단어가 없어요. 한국어 뜻이 있는 단어만 문제로 나와요."}</div>`; return; }
+  if (QZ.i >= QZ.qs.length) {
+    const perfect = QZ.score === QZ.qs.length;
+    el.innerHTML = bar + `<div class="panel qz">
+      <div class="score">${perfect ? "🏆 " : ""}${QZ.score} / ${QZ.qs.length}</div>
+      <p style="text-align:center" class="muted">${perfect ? "전부 맞혔어요!" : "틀린 단어를 다시 확인해 보세요."}</p>
+      ${QZ.wrong.length ? `<div class="sec" style="padding:10px 0 0">${QZ.wrong.map(e => `
+        <div style="margin:12px 0" data-ctx=""><b class="en-font" style="font-size:.9375rem">${tok(e.w)}</b> <span class="muted">— ${esc(allKo(e))}</span>
+        ${e.detail && e.detail.aha ? `<div style="font-size:.6875rem;margin-top:2px">💡 ${rich(e.detail.aha, e.w)}</div>` : ""}</div>`).join("")}</div>` : ""}
+      <div style="text-align:center;margin-top:20px"><button class="btn primary" data-act="qz-new">다시 하기</button></div>
+    </div>`;
+    return;
+  }
+  const q = QZ.qs[QZ.i], e = q.e, done = QZ.picked !== null, ex = q.ex;
+  if (q.type === "ctx") { el.innerHTML = bar + ctxQuizHtml(q, e, done); return; }
+  el.innerHTML = bar + `
+    <div class="progress"><i style="width:${QZ.i / QZ.qs.length * 100}%"></i></div>
+    <div class="panel qz">
+      <p class="muted" style="text-align:center;margin:0 0 6px">이 단어의 뜻은?</p>
+      <div class="qz-word" data-ctx="">
+        <div class="fc-word">${done ? tok(e.w) : esc(e.w)}</div>
+        <button class="icon-btn" data-say="${esc(e.w)}">🔊</button>
+      </div>
+      <div style="text-align:center" class="ipa">${esc(e.ipa || "")}</div>
+      <div class="qz-choices">
+        ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""}
+          class="${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${i + 1}. ${esc(c)}</button>`).join("")}
+      </div>
+      ${done ? `
+        <div class="qz-feedback">
+          <b style="color:${QZ.picked === q.ans ? "var(--good)" : "var(--bad)"}">${QZ.picked === q.ans ? "⭕ 정답!" : "❌ 아쉬워요"}</b>
+          ${senses(e).length > 1 ? `<div class="muted" style="font-size:.625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => s.ko !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
+          ${e.detail && e.detail.scene ? sceneHtml(e.detail.scene) : ""}
+          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
+          ${ex ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
+            <div style="flex:1"><div class="en">${tok(ex[0], e.w)}</div><div class="ko-tr">${esc(ex[1])}</div></div>
+            <button class="icon-btn sm" data-say="${esc(ex[0])}">🔊</button></div>` : ""}
+        </div>
+        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제 ▶</button></div>` : ""}
+    </div>`;
+}
+/* 책 속 문장 빈칸 문제 */
+function ctxQuizHtml(q, e, done) {
+  const right = QZ.picked === q.ans, ko = hasKo(e) ? mainKo(e) : "";
+  return `<div class="progress"><i style="width:${QZ.i / QZ.qs.length * 100}%"></i></div>
+    <div class="panel qz">
+      <p class="muted" style="text-align:center;margin:0 0 6px">빈칸에 들어갈 단어는? <small>(기본형으로 골라요)</small>${q.bt ? ` · 📖 ${esc(q.bt)}` : ""}</p>
+      <div class="qz-sent" data-ctx="${esc(q.sent)}">${done ? tok(q.sent, e.w) : ST.blankHtml(q)}</div>
+      ${!done && ko ? `<div style="text-align:center"><button class="btn sm" data-act="peek" style="font-weight:500">💡 뜻 힌트 <span class="qz-hint">${esc(ko)}</span></button></div>` : ""}
+      <div class="qz-choices">
+        ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""} class="en-font ${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${i + 1}. ${esc(c)}</button>`).join("")}
+      </div>
+      ${done ? `<div class="qz-feedback">
+          <b style="color:${right ? "var(--good)" : "var(--bad)"}">${right ? "⭕ 정답!" : "❌ 아쉬워요"}</b> <b class="en-font">${esc(e.w)}</b>${q.form.toLowerCase() !== e.w ? ` <span class="muted">(문장에서는 '${esc(q.form)}')</span>` : ""} ${ko ? `— ${esc(allKo(e))}` : ""}
+          <button class="icon-btn sm" data-say="${esc(q.sent)}" title="문장 듣기">🔊</button>
+          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
+          <div class="muted" style="font-size:.5625rem;margin-top:6px">${right ? "맞힌 단어는 복습 간격이 늘어나요" : "틀린 단어는 플래시카드에서 다시 나와요"}</div>
+        </div>
+        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제 ▶</button></div>` : ""}
+    </div>`;
+}
+function answer(i) {
+  if (QZ.picked !== null) return;
+  const q = QZ.qs[QZ.i];
+  QZ.picked = i;
+  if (q.type === "ctx" && MAP.get(q.e.w)) srsRate(q.e.w, i === q.ans ? 2 : 0);
+  if (i === q.ans) QZ.score++;
+  else { QZ.wrong.push(q.e); if (QZ.autoAdd && !wb[q.e.w]) addWord(q.e.w, q.ex ? q.ex[0] : ""); }
+  renderQuiz();
+}
+
+/* ===================== 내 단어장 ===================== */
+let clearArmed = false;
+function renderWordbook() {
+  const all = Object.values(wb).sort((a, b) => b.at - a.at);
+  const known = all.filter(x => x.known).length;
+  const list = all.filter(x => S.wbFilter === "all" || (S.wbFilter === "known") === !!x.known);
+  const chip = (k, n, c) => `<button class="chip ${S.wbFilter === k ? "on" : ""}" data-wbf="${k}">${n}<small>${c}</small></button>`;
+  $("#view-wb").innerHTML = `
+    <div class="bar">
+      <div class="chips">${chip("all", "전체", all.length)}${chip("learning", "외우는 중", all.length - known)}${chip("known", "외움", known)}</div>
+      <span class="grow"></span>
+      <button class="btn sm" data-act="wb-flash">🃏 카드로 복습</button>
+      <button class="btn sm" data-act="wb-csv">CSV 내보내기</button>
+      <button class="btn sm danger ${clearArmed ? "armed" : ""}" data-act="wb-clear">${clearArmed ? "한 번 더 누르면 전체 삭제" : "전체 비우기"}</button>
+    </div>
+    <div class="panel">
+      ${list.length ? list.map(x => {
+        const e = MAP.get(x.w), ko = e ? mainKo(e) : "";
+        return `<div class="wb-row ${x.known ? "known" : ""}" data-ctx="${esc(x.ctx || "")}">
+          <div class="wb-word"><span class="big">${tok(x.w)}</span>
+            <button class="icon-btn sm" data-say="${esc(x.w)}">🔊</button>
+            ${e && e.ipa ? `<span class="ipa">${esc(e.ipa)}</span>` : ""}</div>
+          <div class="wb-mean">${ko ? esc(ko)
+            : `<span class="muted">${e ? "뜻 준비 중" : "목록에 없는 단어"}</span> <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(x.w)}" target="_blank" rel="noopener">네이버 사전 ↗</a>`}</div>
+          <div class="wb-ctx">${x.ctx ? `<span style="flex:1">${tok(x.ctx, x.w)}</span><button class="icon-btn sm" data-say="${esc(x.ctx)}">🔊</button>` : `<span class="muted">—</span>`}</div>
+          <div class="wb-act">
+            ${e ? `<button class="btn sm" data-goto="${esc(x.w)}">자세히</button>` : ""}
+            <label class="toggle"><input type="checkbox" data-known="${esc(x.w)}" ${x.known ? "checked" : ""}> 외움</label>
+            <button class="btn sm danger" data-del="${esc(x.w)}">삭제</button>
+          </div>
+        </div>`;
+      }).join("") : `<div class="empty">아직 담긴 단어가 없어요.<br>학습 화면에서 영어 단어를 눌러 보세요 ⭐</div>`}
+    </div>`;
+}
+function wordbookCsv() {
+  const rows = [["단어", "뜻", "저장한 문장", "외움", "추가일"]];
+  Object.values(wb).sort((a, b) => a.at - b.at).forEach(x => {
+    const e = MAP.get(x.w);
+    rows.push([x.w, e ? allKo(e) : "", x.ctx || "", x.known ? "O" : "", new Date(x.at).toLocaleDateString("ko-KR")]);
+  });
+  return rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+}
+async function exportCsv() {
+  const csv = wordbookCsv();
+  if (window.claude) {
+    try { await navigator.clipboard.writeText(csv); toast("CSV를 복사했어요. 엑셀에 붙여넣기 하세요."); }
+    catch (e) { toast("복사가 막혀 있어요. PC의 로컬 파일 버전에서 내보내 주세요."); }
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `내단어장_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ===================== E북 ===================== */
+VOCAB.books = VOCAB.books || {};
+VOCAB.addBook = (id, paras) => { VOCAB.books[id] = paras; };
+const EB_DIR = "영어 문서/_ebook/";
+const EB = { mode: "lib", book: null, paras: [], pages: [], page: 0, q: "", myBooks: [], libLoaded: false, busy: "",
+  pen: false, tool: "pen", color: "#1d4ed8", ann: null, paste: false };
+const ebPos = () => local.get("vocab.ebook.pos", {});
+function saveEbPos() { const p = ebPos(); p[EB.book.id] = { page: EB.page, total: EB.pages.length, at: Date.now() }; local.set("vocab.ebook.pos", p); }
+const EB_FONTS = [.75, .8125, .875, 1, 1.125, 1.25, 1.375];
+const absUrl = p => new URL(p, location.href).href;
+const HANGUL = /[가-힣ㄱ-ㅎㅏ-ㅣ]/;
+const OCR_BLOCKED = location.protocol === "file:";   // PC에서 index.html을 파일로 직접 열면 브라우저 보안상 글자 인식 작업자를 못 띄움
+const OCR_BLOCKED_MSG = "PC에서 프로그램 파일을 직접 연 화면에서는 브라우저 보안 때문에 글자 인식이 안 돼요. 웹 버전(폰·태블릿·PC 브라우저)에서 넣어 주세요";
+const isTablet = () => matchMedia(TABLET_MQ).matches;
+const isSpread = () => isTablet() && matchMedia("(orientation:landscape)").matches && settings.ebSpread !== false;
+
+/* 이 기기 저장소 (IndexedDB): books = 내가 넣은 책, ann = 형광펜·필기, src = 글자 인식 대기 중인 원본 */
+const IDB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open("vocab-ebooks", 2);
+        r.onupgradeneeded = () => { for (const s of ["books", "ann", "src"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: "id" }); };
+        r.onsuccess = () => { this.db = r.result; res(this.db); };
+        r.onerror = () => rej(r.error);
+      } catch (e) { rej(e); }
+    });
+  },
+  async tx(store, mode, fn) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction(store, mode); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }); },
+  put(b, store = "books") { return this.tx(store, "readwrite", s => s.put(b)).catch(() => {}); },
+  get(id, store = "books") { return this.tx(store, "readonly", s => s.get(id)).catch(() => null); },
+  del(id, store = "books") { return this.tx(store, "readwrite", s => s.delete(id)).catch(() => {}); },
+  async all(store = "books") { try { return await this.tx(store, "readonly", s => s.getAll()) || []; } catch (e) { return []; } },
+  async list() { return (await this.all()).map(v => ({ id: v.id, title: v.title, words: v.words, cat: v.cat || "내가 넣은 책", mine: true, ocr: v.ocr || null, updatedAt: v.updatedAt || 0 })); }
+};
+
+async function ebInit() {
+  if (!EB.libLoaded) {
+    EB.libLoaded = true;
+    try { await loadScript(encodeURI(EB_DIR + "library.js")); } catch (e) {}
+    EB.myBooks = await IDB.list();
+    OCRQ.resume();
+  }
+  renderEbook();
+}
+
+/* 문단 → 페이지 */
+function paginate(paras, target = 1800) {
+  const pages = []; let start = 0, size = 0;
+  paras.forEach((p, i) => {
+    if (size > 0 && size + p.length > target) { pages.push([start, i]); start = i; size = 0; }
+    size += p.length;
+  });
+  if (start < paras.length) pages.push([start, paras.length]);
+  return pages.length ? pages : [[0, 0]];
+}
+
+/* 글자 → 문단 정리 (PDF·TXT·글자 인식 결과) */
+function reflowText(text) {
+  const pages = text.split("\f");
+  const lines = pages.flatMap(p => p.split("\n")).map(l => l.trim());
+  const lens = lines.filter(l => l.length > 40).map(l => l.length).sort((a, b) => a - b);
+  const typical = lens.length ? lens[Math.floor(lens.length / 2)] : 70;
+  const paras = []; let cur = "", prevLen = typical;
+  for (const l of lines) {
+    if (!l) { if (cur && (/[.!?:;"”’')\]다요]$/.test(cur) || cur.length < 80)) { paras.push(cur); cur = ""; } continue; }
+    if (/^[\divxlcIVXLC\-–— .]{1,8}$/.test(l)) continue;
+    if (cur && prevLen < typical * 0.78 && /[.!?:;"”’')\]다요]$/.test(cur)) { paras.push(cur); cur = ""; }
+    if (cur) cur = (cur.endsWith("-") && /^[a-z]/.test(l)) ? cur.slice(0, -1) + l : cur + " " + l;
+    else cur = l;
+    prevLen = l.length;
+  }
+  if (cur) paras.push(cur);
+  return splitLong(paras);
+}
+function splitLong(paras) {
+  const out = [];
+  for (let p of paras) {
+    p = p.replace(/\s+/g, " ").trim();
+    while (p.length > 1800) { let cut = Math.max(p.lastIndexOf(". ", 1500), p.lastIndexOf("? ", 1500), p.lastIndexOf("! ", 1500)); if (cut < 400) cut = p.lastIndexOf(" ", 1500); if (cut < 1) cut = 1500; out.push(p.slice(0, cut + 1).trim()); p = p.slice(cut + 1).trim(); }
+    if (p) out.push(p);
+  }
+  return out;
+}
+/* 붙여넣은 글: 짧은 줄이 많으면(카톡 대화 등) 줄마다 문단, 아니면 빈 줄 기준 */
+function pasteParas(text) {
+  const lines = text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
+  const avg = lines.reduce((a, l) => a + l.length, 0) / Math.max(lines.length, 1);
+  if (avg < 60) return splitLong(lines);
+  return splitLong(text.replace(/\r/g, "").split(/\n\s*\n/).map(b => b.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean));
+}
+const countWords = paras => paras.reduce((a, p) => a + (p.match(/[A-Za-z]+/g) || []).length, 0);
+
+async function loadPdfJs() {
+  if (!window.pdfjsLib) {
+    await loadScript("lib/pdf.min.js");
+    pdfjsLib.GlobalWorkerOptions.workerSrc = absUrl("lib/pdf.worker.min.js");
+  }
+}
+/* PDF: 글자층이 있으면 바로 읽고, 거의 없으면(스캔) 글자 인식으로 넘김 */
+async function readPdf(file) {
+  await loadPdfJs();
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let text = "", chars = 0;
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const tc = await (await pdf.getPage(i)).getTextContent();
+    const t = tc.items.map(it => it.str + (it.hasEOL ? "\n" : "")).join("");
+    chars += (t.match(/[A-Za-z가-힣]/g) || []).length;
+    text += t + "\f";
+    if (i % 10 === 0) { EB.busy = `PDF 읽는 중… ${i} / ${pdf.numPages}쪽`; renderEbook(); }
+  }
+  return { paras: reflowText(text), scanned: chars / pdf.numPages < 40, pages: pdf.numPages };
+}
+async function readEpub(file) {
+  if (!window.JSZip) await loadScript("lib/jszip.min.js");
+  const zip = await JSZip.loadAsync(file);
+  const xml = s => new DOMParser().parseFromString(s, "application/xml");
+  const cont = xml(await zip.file("META-INF/container.xml").async("string"));
+  const opfPath = cont.querySelector("rootfile").getAttribute("full-path");
+  const base = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
+  const opf = xml(await zip.file(opfPath).async("string"));
+  const items = {}; opf.querySelectorAll("manifest > item").forEach(it => items[it.getAttribute("id")] = it.getAttribute("href"));
+  const paras = [];
+  for (const ref of opf.querySelectorAll("spine > itemref")) {
+    const href = items[ref.getAttribute("idref")]; if (!href) continue;
+    const f = zip.file(decodeURIComponent(base + href)); if (!f) continue;
+    paras.push(...htmlParas(await f.async("string")));
+  }
+  return splitLong(paras);
+}
+function htmlParas(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const out = [];
+  doc.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td").forEach(el => {
+    if (el.querySelector("p,li,blockquote")) return;
+    const t = el.textContent.replace(/\s+/g, " ").trim(); if (t) out.push(t);
+  });
+  if (!out.length && doc.body) return pasteParas(doc.body.innerText || doc.body.textContent || "");
+  return out;
+}
+async function readDocx(file) {
+  if (!window.JSZip) await loadScript("lib/jszip.min.js");
+  const zip = await JSZip.loadAsync(file);
+  const x = await zip.file("word/document.xml").async("string");
+  const doc = new DOMParser().parseFromString(x, "application/xml");
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const paras = [];
+  for (const p of doc.getElementsByTagNameNS(W, "p")) {
+    let t = "";
+    for (const n of p.getElementsByTagNameNS(W, "*")) {
+      if (n.localName === "t") t += n.textContent;
+      else if (n.localName === "tab") t += " ";
+      else if (n.localName === "br") t += " ";
+    }
+    t = t.replace(/\s+/g, " ").trim(); if (t) paras.push(t);
+  }
+  return splitLong(paras);
+}
+function mdParas(text) {
+  return pasteParas(text.replace(/^#{1,6}\s*/gm, "").replace(/^\s*[-*+>]\s+/gm, "").replace(/[*_`]{1,3}([^*_`]+)[*_`]{1,3}/g, "$1").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1"));
+}
+
+/* 책 저장 공통 */
+async function saveMyBook(book, open = true) {
+  book.updatedAt = Date.now();
+  book.cat = book.cat || "내가 넣은 책";
+  book.mine = true;
+  await IDB.put(book);
+  EB.myBooks = await IDB.list();
+  EBSync.pushBook(book);
+  if (open) openBook(book, book.paras); else renderEbook();
+}
+const bookId = (name, size) => "my-" + (name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9가-힣]+/g, "-").toLowerCase().slice(0, 60) || "book") + "-" + (size || Date.now());
+
+/* 여러 파일 한 번에: 사진은 한 권으로 묶고, 나머지는 파일마다 한 권 */
+async function importFiles(files) {
+  files = [...files]; if (!files.length) return;
+  const imgs = files.filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(f.name));
+  const others = files.filter(f => !imgs.includes(f));
+  let last = null;
+  for (const f of others) last = await importFile(f, others.length === 1 && !imgs.length);
+  if (imgs.length && OCR_BLOCKED) toast(OCR_BLOCKED_MSG);
+  else if (imgs.length) {
+    imgs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const title = imgs.length === 1 ? imgs[0].name.replace(/\.[^.]+$/, "") : `사진 ${imgs.length}장 (${new Date().toLocaleDateString("ko-KR")})`;
+    const id = bookId(title, imgs.reduce((a, f) => a + f.size, 0));
+    await IDB.put({ id, kind: "images", files: imgs }, "src");
+    await saveMyBook({ id, title, words: 0, paras: [], ocr: { done: 0, total: imgs.length, kind: "images" } }, false);
+    toast(`사진 ${imgs.length}장 글자 인식을 시작해요`);
+    OCRQ.add(id);
+  }
+}
+async function importFile(file, open) {
+  EB.busy = `'${file.name}' 여는 중…`; renderEbook();
+  try {
+    const ext = file.name.toLowerCase().split(".").pop();
+    const title = file.name.replace(/\.[^.]+$/, "");
+    const id = bookId(file.name, file.size);
+    let paras;
+    if (ext === "pdf") {
+      const r = await readPdf(file);
+      if (r.scanned) {
+        EB.busy = "";
+        if (OCR_BLOCKED) { toast(OCR_BLOCKED_MSG); renderEbook(); return; }
+        await IDB.put({ id, kind: "pdf", files: [file] }, "src");
+        await saveMyBook({ id, title, words: 0, paras: [], ocr: { done: 0, total: r.pages, kind: "pdf" } }, false);
+        toast(`스캔 PDF예요. ${r.pages}쪽 글자 인식을 시작해요`);
+        OCRQ.add(id);
+        return;
+      }
+      paras = r.paras;
+    }
+    else if (ext === "epub") paras = await readEpub(file);
+    else if (ext === "docx") paras = await readDocx(file);
+    else if (ext === "html" || ext === "htm") paras = htmlParas(await file.text());
+    else if (ext === "md") paras = mdParas(await file.text());
+    else if (ext === "txt") { const t = await file.text(); paras = /\n\s*\n/.test(t) || t.length > 3000 ? reflowText(t) : pasteParas(t); }
+    else { EB.busy = ""; toast(`'${file.name}'은(는) 열 수 없는 형식이에요`); renderEbook(); return; }
+    EB.busy = "";
+    if (!paras.length) { toast(`'${file.name}'에서 글자를 찾지 못했어요`); renderEbook(); return; }
+    await saveMyBook({ id, title, words: countWords(paras), paras }, open);
+  } catch (e) { EB.busy = ""; toast("파일을 열지 못했어요: " + (e.message || e)); renderEbook(); }
+}
+
+/* ===== 글자 인식 (Tesseract, 영어+한국어, 기기 안에서 처리) ===== */
+const OCR = {
+  worker: null, loading: null,
+  get() {
+    if (this.worker) return Promise.resolve(this.worker);
+    if (this.loading) return this.loading;
+    this.loading = (async () => {
+      await loadScript("lib/tesseract/tesseract.min.js");
+      await Promise.all(["eng", "kor"].map(l => (window.OCR_LANG || {})[l] ? 0 : loadScript(`lib/tesseract/lang/${l}.js`)));
+      const bin = b64 => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+      const langs = ["eng", "kor"].map(code => ({ code, data: bin(OCR_LANG[code]) }));
+      this.worker = await Tesseract.createWorker(langs, 1, {
+        workerPath: absUrl("lib/tesseract/worker.min.js"),
+        corePath: absUrl("lib/tesseract/core"),
+        cacheMethod: "none"   // worker.min.js는 tesseract.js 6.0.1의 {code,data} 버그(l.data→l.code)를 한 곳 고친 판
+      });
+      return this.worker;
+    })();
+    this.loading.catch(() => { this.loading = null; });
+    return this.loading;
+  },
+  async text(img) {
+    const w = await this.get();
+    const { data } = await w.recognize(img, {}, { text: true, blocks: true });
+    if (!data.blocks) return data.text || "";
+    // 한글은 글자 사이에 띄어쓰기가 잘못 들어가기 쉬워서, 실제 간격(픽셀)을 보고 다시 붙임
+    const out = [];
+    for (const bl of data.blocks) {
+      for (const par of bl.paragraphs || []) {
+        for (const ln of par.lines || []) {
+          const ws = ln.words || []; if (!ws.length) continue;
+          const h = Math.max(1, ln.bbox.y1 - ln.bbox.y0);
+          let t = ws[0].text;
+          for (let i = 1; i < ws.length; i++) {
+            const a = ws[i - 1], b = ws[i], gap = b.bbox.x0 - a.bbox.x1;
+            const ko = /[가-힣]$/.test(a.text) && /^[가-힣]/.test(b.text);
+            t += (ko && gap < h * 0.33) ? b.text : " " + b.text;
+          }
+          out.push(t);
+        }
+        out.push("");
+      }
+    }
+    return out.join("\n");
+  }
+};
+/* 인식 대기열: 한 번에 한 권, 쪽마다 저장 → 앱을 닫았다 열면 이어서 */
+const OCRQ = {
+  queue: [], running: false,
+  add(id) { if (!this.queue.includes(id)) this.queue.push(id); this.run(); },
+  async resume() { for (const b of EB.myBooks) if (b.ocr && b.ocr.done < b.ocr.total && await IDB.get(b.id, "src")) this.add(b.id); },
+  async run() {
+    if (this.running) return; this.running = true;
+    while (this.queue.length) {
+      const id = this.queue[0];
+      try { await this.process(id); }
+      catch (e) { toast("글자 인식 중 문제가 생겼어요: " + (e.message || e)); }
+      this.queue.shift();
+    }
+    this.running = false;
+  },
+  async process(id) {
+    const src = await IDB.get(id, "src"); let book = await IDB.get(id);
+    if (!src || !book || !book.ocr) return;
+    let pdf = null;
+    if (src.kind === "pdf") { await loadPdfJs(); pdf = await pdfjsLib.getDocument({ data: await src.files[0].arrayBuffer() }).promise; }
+    book.ocrText = book.ocrText || [];
+    for (let i = book.ocr.done; i < book.ocr.total; i++) {
+      if (!(await IDB.get(id, "src"))) return;   // 도중에 삭제됨
+      let img;
+      if (pdf) {
+        const page = await pdf.getPage(i + 1);
+        const vp = page.getViewport({ scale: 2 });
+        img = document.createElement("canvas"); img.width = vp.width; img.height = vp.height;
+        await page.render({ canvasContext: img.getContext("2d"), viewport: vp }).promise;
+      } else img = src.files[i];
+      book.ocrText[i] = await OCR.text(img);
+      book.ocr.done = i + 1;
+      book.paras = reflowText(book.ocrText.join("\f"));
+      book.words = countWords(book.paras);
+      await IDB.put(book);
+      const m = EB.myBooks.find(b => b.id === id); if (m) { m.ocr = { ...book.ocr }; m.words = book.words; }
+      if (S.tab === "ebook" && EB.mode === "lib") renderEbook();
+      if (EB.mode === "read" && EB.book && EB.book.id === id && (i % 5 === 4 || i + 1 === book.ocr.total)) { EB.paras = book.paras; EB.pages = paginate(book.paras); renderReader(); }
+    }
+    delete book.ocrText; book.ocr = null; book.updatedAt = Date.now();
+    await IDB.put(book); await IDB.del(id, "src");
+    EB.myBooks = await IDB.list();
+    EBSync.pushBook(book);
+    toast(`'${book.title}' 글자 인식을 마쳤어요`);
+    if (S.tab === "ebook" && EB.mode === "lib") renderEbook();
+  }
+};
+
+async function openBookById(id) {
+  const meta = (VOCAB.library || []).find(b => b.id === id) || EB.myBooks.find(b => b.id === id);
+  if (!meta) return;
+  EB.busy = `'${meta.title}' 불러오는 중…`; renderEbook();
+  let paras = VOCAB.books[id];
+  if (!paras && meta.mine) { const b = await IDB.get(id); paras = b && b.paras; }
+  if (!paras) { try { await loadScript(encodeURI(EB_DIR + "books/" + id + ".js")); paras = VOCAB.books[id]; } catch (e) {} }
+  EB.busy = "";
+  if (!paras || (!paras.length && !(meta.ocr))) { toast("책을 불러오지 못했어요"); renderEbook(); return; }
+  if (!paras.length) { toast("아직 글자 인식 중이에요. 조금 뒤에 다시 열어 주세요"); renderEbook(); return; }
+  openBook(meta, paras);
+}
+async function openBook(meta, paras) {
+  EB.book = meta; EB.paras = paras; EB.pages = paginate(paras);
+  EB.hasKo = paras.some(p => HANGUL.test(p));
+  const p = ebPos()[meta.id];
+  EB.page = p ? Math.min(p.page, EB.pages.length - 1) : 0;
+  EB.ann = await ANN.load(meta.id); EB.ann.und = EB.ann.und || {};
+  ST.mode = null; ST.panel = null; ST.sel = -1; ST.coverage(meta.id, paras);
+  EB.mode = "read"; renderEbook(); window.scrollTo(0, 0);
+  EBSync.pullAnn(meta.id);
+}
+
+/* ===== 문장·한국어 해설 ===== */
+const ABBR = /^(Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt|Prof|Capt|Col|Gen|Lt|Sgt|Rev|Hon|vs|etc|No|Co|Inc|Ltd|[A-Z])\.$/;
+function splitSentences(p) {
+  const out = []; let start = 0, m;
+  const re = /[.!?…]+["'”’)\]]*(\s+|$)/g;
+  while ((m = re.exec(p))) {
+    const end = m.index + m[0].length;
+    const before = p.slice(start, m.index + m[0].trimEnd().length);
+    const last = (before.match(/(\S+)$/) || [""])[1];
+    const next = p.slice(end, end + 1);
+    if (ABBR.test(last.replace(/["'”’)\]]+$/, "")) || (next && /[a-z]/.test(next))) continue;
+    out.push(p.slice(start, end)); start = end;
+  }
+  if (start < p.length) out.push(p.slice(start));
+  return out.length ? out : [p];
+}
+// 한글 덩어리(한글 + 그 사이 숫자·문장부호·공백)를 찾아 해설로 감쌈
+const KO_RUN = /[가-힣ㄱ-ㅎㅏ-ㅣ][가-힣ㄱ-ㅎㅏ-ㅣ0-9\s.,!?~'"“”‘’()\[\]\-:;·…%/=]*/g;
+const koWrap = t => `<span class="kow"><button class="kom" data-act="ko-peek" title="한국어 해설 보기">가</button><span class="ko">${esc(t)}</span></span>`;
+function sentHtml(p) {
+  if (HANGUL.test(p) && !/[A-Za-z]{2,}/.test(p)) return koWrap(p);           // 문단 전체가 한국어
+  return splitSentences(p).map(s => {
+    const en = s.replace(KO_RUN, " ").replace(/\s+/g, " ").trim();
+    let html = "", last = 0;
+    s.replace(KO_RUN, (m, off) => { html += tok(s.slice(last, off)); const t = m.trimEnd(); html += koWrap(t) + esc(m.slice(t.length)); last = off + m.length; return m; });
+    html += tok(s.slice(last));
+    return `<span class="sent" data-ctx="${esc(en)}">${html}</span>`;
+  }).join("");
+}
+const koHidden = () => !!(local.get("vocab.ebook.ko", {})[EB.book.id]);
+
+/* ===== 형광펜·필기 저장 (책마다) ===== */
+const ANN = {
+  async load(id) { return (await IDB.get(id, "ann")) || { id, hl: {}, ink: {}, und: {}, updatedAt: 0 }; },
+  save() { if (!EB.ann) return; EB.ann.updatedAt = Date.now(); IDB.put(EB.ann, "ann"); EBSync.pushAnn(EB.ann); }
+};
+
+/* ===== 서재 화면 ===== */
+function renderEbook() {
+  const el = $("#view-ebook");
+  if (!el) return;
+  if (EB.mode === "read" && EB.book) return renderReader();
+  const pos = ebPos();
+  const q = EB.q.trim().toLowerCase();
+  const all = [...(VOCAB.library || []), ...EB.myBooks].filter(b => !q || b.title.toLowerCase().includes(q));
+  const cats = [...new Set(all.map(b => b.cat))];
+  const fmtW = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "만 단어" : (n || 0).toLocaleString() + " 단어";
+  const card = b => { const p = pos[b.id]; const pct = p && p.total ? Math.round((p.page + 1) / p.total * 100) : 0;
+    const ocr = b.ocr && b.ocr.done < b.ocr.total;
+    return `<div class="eb-card" data-book="${esc(b.id)}">
+      <div class="eb-cover">${esc(b.title.slice(0, 1))}</div>
+      <div class="eb-info"><b>${esc(b.title)}</b><span class="muted">${ocr ? `🔎 글자 인식 중 ${b.ocr.done} / ${b.ocr.total}${b.ocr.kind === "pdf" ? "쪽" : "장"}` : fmtW(b.words) + (p ? ` · ${pct}% 읽음` : "")}</span>
+      ${ocr ? "" : `<span class="st-badges">${ST.cardBadge(b)}</span>`}
+      ${ocr ? `<span class="eb-prog ocr"><i style="width:${Math.round(b.ocr.done / b.ocr.total * 100)}%"></i></span>` : p ? `<span class="eb-prog"><i style="width:${pct}%"></i></span>` : ""}</div>
+      ${b.mine ? `<button class="pop-x" data-ebdel="${esc(b.id)}" title="삭제">✕</button>` : ""}</div>`; };
+  const noPc = !(VOCAB.library || []).length;
+  el.innerHTML = `
+    <div class="bar">
+      <input type="search" id="ebQ" placeholder="책 제목 검색" value="${esc(EB.q)}" style="flex:1;min-width:160px">
+      <label class="btn primary" style="cursor:pointer">＋ 파일 넣기<input type="file" id="ebFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label>
+      <button class="btn" data-act="eb-paste">📋 붙여넣기</button>
+    </div>
+    ${EB.paste ? `<div class="panel eb-paste">
+      <input id="pasteTitle" placeholder="제목 (예: 카톡 대화, 기사 제목)" maxlength="80">
+      <textarea id="pasteText" placeholder="카톡 대화, SNS 글, 기사 등을 여기에 붙여넣으세요"></textarea>
+      <div class="bar"><button class="btn primary" data-act="eb-paste-save">E북으로 저장</button><button class="btn" data-act="eb-paste">취소</button></div>
+    </div>` : ""}
+    ${EB.busy ? `<div class="tip">⏳ ${esc(EB.busy)}</div>` : ""}
+    ${ST.libHtml()}
+    <div class="drop-hint">PDF·EPUB·TXT·워드(.docx)·웹페이지·사진을 넣거나 이 화면에 끌어다 놓으세요. 스캔 PDF와 사진은 <b>글자 인식</b>으로 자동 변환돼요(영어+한국어).</div>
+    <div class="tip">📖 책을 읽다가 <b>모르는 단어를 누르면</b> 설명 창이 떠요. <b>★ 단어장에 담기</b>를 누르면 그 문장과 함께 저장돼요. 태블릿에서는 <b>✏️ 펜</b>으로 형광펜·밑줄·필기를 할 수 있어요.</div>
+    ${noPc ? `<div class="soon">💻 PC의 <b>'영어 문서'</b> 폴더에 있는 책들은 PC에서 프로그램(index.html)을 열면 서재에 나타나요. 여기서 넣은 책은 ${EBSync.on ? "<b>PC·폰·태블릿에 함께 저장</b>돼요." : "이 기기에 저장돼요."}</div>` : ""}
+    ${cats.map(c => `<h3 class="eb-cat">${esc(c)} <small>${all.filter(b => b.cat === c).length}권</small></h3>
+      <div class="eb-grid">${all.filter(b => b.cat === c).map(card).join("")}</div>`).join("") || `<div class="panel empty">${q ? "검색 결과가 없어요" : "아직 책이 없어요. 파일 넣기나 붙여넣기로 책을 추가해 보세요."}</div>`}
+    ${(VOCAB.libraryNoText || []).length ? `<p class="soon">⚠️ 스캔 이미지로 된 PDF라 글자를 읽을 수 없는 책: ${VOCAB.libraryNoText.map(esc).join(", ")}</p>` : ""}`;
+}
+
+/* ===== 읽기 화면 ===== */
+const PEN_COLORS = { pen: ["#1d4ed8", "#dc2626", "#111827", "#059669"], hl: ["#fde047", "#86efac", "#f9a8d4", "#93c5fd"], ul: ["#dc2626", "#1d4ed8", "#059669", "#7c3aed"] };
+function renderReader() {
+  const el = $("#view-ebook"), total = EB.pages.length;
+  const fi = Math.min(Math.max(settings.ebFont ?? 2, 0), EB_FONTS.length - 1);
+  const spread = isSpread();
+  if (spread && EB.page % 2) EB.page--;
+  const shown = spread ? [EB.page, EB.page + 1].filter(n => n < total) : [EB.page];
+  const lastShown = shown[shown.length - 1];
+  const pct = Math.round((lastShown + 1) / total * 100);
+  const hide = EB.hasKo && koHidden();
+  const tools = [["pen", "🖊 펜"], ["hl", "🖍 형광펜"], ["ul", "＿ 밑줄"], ["eraser", "🧽 지우개"]];
+  el.innerHTML = `
+    <div class="eb-top ${spread ? "wide" : ""}">
+      <button class="btn sm" data-act="eb-lib">‹ 서재</button>
+      <b class="eb-title">${esc(EB.book.title)}</b>
+      <span class="muted eb-pct">${pct}%</span>
+      ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
+      <button class="btn sm ${EB.pen ? "on" : ""}" data-act="eb-pen" title="펜 모드">✏️ 펜</button>
+      ${isTablet() && matchMedia("(orientation:landscape)").matches ? `<button class="btn sm ${spread ? "on" : ""}" data-act="eb-spread" title="두 쪽 펼치기">📖 두 쪽</button>` : ""}
+      <button class="btn sm" data-act="eb-font" data-d="-1" title="글자 작게">A−</button>
+      <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
+      <button class="btn sm" data-act="eb-read" title="이 페이지 읽어 주기">🔊</button>
+      <button class="btn sm" data-act="stop" title="정지">■</button>
+    </div>
+    ${EB.pen ? `<div class="pen-bar ${spread ? "wide" : ""}">
+      ${tools.map(([k, n]) => `<button class="btn sm ${EB.tool === k ? "on" : ""}" data-act="pen-tool" data-t="${k}">${n}</button>`).join("")}
+      <span class="pen-colors">${(PEN_COLORS[EB.tool] || []).map(c => `<button class="swatch ${EB.color === c ? "on" : ""}" data-act="pen-color" data-c="${c}" style="background:${c}" title="색"></button>`).join("")}</span>
+      <button class="btn sm" data-act="pen-clear" title="이 쪽 필기 지우기">이 쪽 필기 지우기</button>
+      <span class="muted pen-tip">펜(또는 마우스)으로 쓰고, 손가락으로 넘기기·스크롤 · 펜으로 단어를 톡 누르면 설명 창</span>
+    </div>` : ""}
+    ${ST.barHtml()}
+    <div class="eb-pages ${spread ? "spread" : ""} ${hide ? "hideko" : ""} ${EB.pen ? "penmode" : ""}" id="reader">
+      ${shown.map(n => { const [a, b] = EB.pages[n];
+        return `<article class="panel reader" data-pg="${n}" style="font-size:${EB_FONTS[fi]}rem">
+          ${EB.paras.slice(a, b).map((p, k) => `<p data-p="${a + k}" class="${HANGUL.test(p) && !/[A-Za-z]{2,}/.test(p) ? "kop" : ""}">${sentHtml(p)}</p>`).join("")}
+          <canvas class="ink"></canvas><div class="ink-note"></div>
+          ${spread ? `<div class="pg-no">${n + 1}</div>` : ""}
+        </article>`; }).join("")}
+    </div>
+    <div class="eb-nav ${spread ? "wide" : ""}">
+      ${ST.dockHtml()}
+      <button class="btn" data-act="eb-prev" ${EB.page ? "" : "disabled"}>◀ 이전</button>
+      <input type="range" id="ebSlider" min="1" max="${total}" value="${EB.page + 1}">
+      <span class="eb-pg"><b>${EB.page + 1}</b>${spread && shown.length > 1 ? `–${lastShown + 1}` : ""} / ${total}</span>
+      <button class="btn primary" data-act="eb-next" ${lastShown < total - 1 ? "" : "disabled"}>다음 ▶</button>
+    </div>`;
+  document.querySelectorAll("#reader article").forEach(art => {
+    art.querySelectorAll("p[data-p]").forEach(p => p.querySelectorAll(".tok").forEach((t, i) => { t.dataset.k = p.dataset.p + ":" + i; }));
+    applyHl(art); drawInk(art);
+  });
+  ST.afterRender();
+  saveEbPos();
+}
+function ebGo(n) {
+  const step = isSpread() ? 2 : 1;
+  if (n === EB.page + 1 || n === EB.page - 1) n = EB.page + (n - EB.page) * step;
+  EB.page = Math.min(Math.max(n, 0), EB.pages.length - 1);
+  TTS.stop(); ST.sel = -1; ST.clearRec(); renderReader(); window.scrollTo(0, 0);
+}
+
+/* ===== 형광펜·밑줄 (단어에 붙음 → 글자 크기를 바꿔도 유지) ===== */
+function applyHl(art) {
+  const hl = (EB.ann && EB.ann.hl) || {};
+  art.querySelectorAll(".tok[data-k]").forEach(t => {
+    const v = hl[t.dataset.k];
+    t.classList.remove("mk-hl", "mk-ul"); t.style.removeProperty("--mk");
+    if (v) { t.classList.add(v.t === "ul" ? "mk-ul" : "mk-hl"); t.style.setProperty("--mk", v.c); }
+  });
+}
+/* ===== 자유 필기 (글자 크기·화면 폭이 같을 때만 제자리) ===== */
+const inkKey = art => `${settings.ebFont ?? 2}|${EB.hasKo && koHidden() ? 1 : 0}|${art.dataset.pg}`;   // 글자 크기·해설 숨김에 따라 줄 위치가 달라지므로 따로 저장
+function sizeCanvas(art) {
+  const c = art.querySelector("canvas.ink"), dpr = window.devicePixelRatio || 1;
+  const w = art.clientWidth, h = art.scrollHeight;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = w + "px"; c.style.height = h + "px"; }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+function strokePath(ctx, s, scale = 1) {
+  const p = s.p; if (p.length < 3) return;
+  ctx.strokeStyle = s.c; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  if (p.length === 3) { ctx.fillStyle = s.c; ctx.beginPath(); ctx.arc(p[0] * scale, p[1] * scale, s.s * (0.4 + p[2] / 100) / 2, 0, 7); ctx.fill(); return; }
+  for (let i = 3; i < p.length; i += 3) {
+    ctx.lineWidth = s.s * (0.4 + p[i + 2] / 100 * 1.2);
+    ctx.beginPath(); ctx.moveTo(p[i - 3] * scale, p[i - 2] * scale); ctx.lineTo(p[i] * scale, p[i + 1] * scale); ctx.stroke();
+  }
+}
+function drawInk(art) {
+  const ctx = sizeCanvas(art), w = art.clientWidth;
+  ctx.clearRect(0, 0, w, art.scrollHeight);
+  const list = ((EB.ann && EB.ann.ink) || {})[inkKey(art)] || [];
+  let hidden = 0;
+  for (const s of list) { if (Math.abs(s.w - w) / w > 0.03) { hidden++; continue; } strokePath(ctx, s, w / s.w); }
+  const other = Object.entries((EB.ann && EB.ann.ink) || {}).filter(([k, v]) => k.split("|").pop() === art.dataset.pg && k !== inkKey(art) && v.length);
+  const desc = ([k]) => { const [f, h] = k.split("|"); return `글자 크기 ${+f + 1}단계${h === "1" ? "·해설 숨김" : "·해설 보임"}`; };
+  const note = art.querySelector(".ink-note");
+  note.textContent = hidden || other.length ? `✏️ 이 쪽의 필기 일부는 ${other.length ? [...new Set(other.map(desc))].join(", ") + " 상태에서" : "다른 화면 폭(가로/세로)에서"} 보여요` : "";
+}
+
+/* ===== 펜 입력: 펜·마우스 = 쓰기, 손가락 = 스크롤·쪽 넘기기 ===== */
+const PEN = { s: null, finger: null };
+window.addEventListener("click", ev => { if (ev.isTrusted && PEN.swallow && Date.now() - PEN.swallow < 600) { PEN.swallow = 0; ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
+function penDown(ev) {
+  if (!EB.pen) return;
+  const art = ev.target.closest("#reader article"); if (!art) return;
+  if (ev.target.closest(".kom")) return;
+  if (ev.pointerType === "touch") { PEN.finger = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, lx: ev.clientX, ly: ev.clientY }; return; }
+  ev.preventDefault();
+  try { art.setPointerCapture(ev.pointerId); } catch (e) {}
+  const r = art.getBoundingClientRect();
+  const pr = ev.pressure && ev.pointerType === "pen" ? ev.pressure : 0.5;
+  PEN.s = { art, id: ev.pointerId, t0: Date.now(), x0: ev.clientX, y0: ev.clientY, r, pts: [[ev.clientX - r.left, ev.clientY - r.top, Math.round(pr * 100)]], cx: [[ev.clientX, ev.clientY]] };
+}
+function penMove(ev) {
+  if (PEN.finger && ev.pointerId === PEN.finger.id) {
+    window.scrollBy(0, PEN.finger.ly - ev.clientY);
+    PEN.finger.lx = ev.clientX; PEN.finger.ly = ev.clientY; return;
+  }
+  const s = PEN.s; if (!s || ev.pointerId !== s.id) return;
+  ev.preventDefault();
+  const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+  const ctx = s.art.querySelector("canvas.ink").getContext("2d");
+  for (const e of (evs.length ? evs : [ev])) {
+    const pr = e.pressure && e.pointerType === "pen" ? e.pressure : 0.5;
+    const pt = [e.clientX - s.r.left, e.clientY - s.r.top, Math.round(pr * 100)], prev = s.pts[s.pts.length - 1];
+    s.pts.push(pt); s.cx.push([e.clientX, e.clientY]);
+    if (EB.tool === "eraser") continue;
+    ctx.save();
+    if (EB.tool === "hl" || EB.tool === "ul") { ctx.globalAlpha = 0.35; ctx.lineWidth = EB.tool === "hl" ? 14 : 3; ctx.strokeStyle = EB.color; }
+    else { ctx.lineWidth = penSize() * (0.4 + pt[2] / 100 * 1.2); ctx.strokeStyle = EB.color; }
+    ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(pt[0], pt[1]); ctx.stroke(); ctx.restore();
+  }
+}
+const penSize = () => 2.6;
+function penUp(ev) {
+  if (PEN.finger && ev.pointerId === PEN.finger.id) {
+    const dx = ev.clientX - PEN.finger.x, dy = ev.clientY - PEN.finger.y; PEN.finger = null;
+    if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) ebGo(dx < 0 ? EB.page + 1 : EB.page - 1);
+    return;
+  }
+  const s = PEN.s; if (!s || ev.pointerId !== s.id) return;
+  PEN.s = null;
+  const moved = Math.hypot(ev.clientX - s.x0, ev.clientY - s.y0);
+  if (moved < 6 && Date.now() - s.t0 < 350) {           // 펜으로 톡 → 단어 설명 창 (포인터를 잡아 둬서 브라우저 click은 article로 가므로 직접 누름)
+    drawInk(s.art);
+    const hit = document.elementFromPoint(ev.clientX, ev.clientY);
+    const t = hit && hit.closest(".tok, .kom");
+    PEN.swallow = Date.now();   // 뒤따르는 article의 click은 무시
+    if (t) t.click();
+    return;
+  }
+  const art = s.art;
+  if (EB.tool === "pen") {
+    const key = inkKey(art), w = art.clientWidth;
+    (EB.ann.ink[key] = EB.ann.ink[key] || []).push({ c: EB.color, s: penSize(), w: Math.round(w), p: s.pts.flatMap(p => [Math.round(p[0]), Math.round(p[1]), p[2]]) });
+    ANN.save(); drawInk(art); return;
+  }
+  const toks = tokensUnder(art, s.cx, EB.tool === "eraser" ? 10 : 4);
+  if (EB.tool === "eraser") {
+    toks.forEach(k => delete EB.ann.hl[k]);
+    const key = inkKey(art), list = EB.ann.ink[key] || [], w = art.clientWidth;
+    EB.ann.ink[key] = list.filter(st => { const sc = w / st.w; for (let i = 0; i < st.p.length; i += 3) for (const q of s.pts) if (Math.hypot(st.p[i] * sc - q[0], st.p[i + 1] * sc - q[1]) < 14) return false; return true; });
+    if (!EB.ann.ink[key].length) delete EB.ann.ink[key];
+  } else {
+    const allSame = toks.length && toks.every(k => EB.ann.hl[k] && EB.ann.hl[k].t === EB.tool && EB.ann.hl[k].c === EB.color);
+    toks.forEach(k => { if (allSame) delete EB.ann.hl[k]; else EB.ann.hl[k] = { t: EB.tool, c: EB.color }; });
+  }
+  ANN.save(); applyHl(art); drawInk(art);
+}
+/* 획이 지나간 단어 찾기: 같은 줄 높이 안에서 가로로 겹치는 단어 + 그 사이 단어 */
+function tokensUnder(art, pts, pad) {
+  const out = new Set();
+  art.querySelectorAll(".tok[data-k]").forEach(t => {
+    for (const r of t.getClientRects()) {
+      for (const [x, y] of pts) if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) { out.add(t.dataset.k); return; }
+    }
+  });
+  return [...out];
+}
+
+/* ===== PC·폰·태블릿 동기화 (웹 버전에서만): 내가 넣은 책 + 형광펜·필기 ===== */
+const EBSync = {
+  on: false, base: null, annTimer: {},
+  sid: id => String(id).replace(/[^A-Za-z0-9_\-.~:@+]/g, "_").slice(0, 150),
+  col(n) { return this.base.collection(n); },
+  async start(db, uid) {
+    try { this.base = db.doc("data/users/" + uid + "/ebooks"); this.on = true; await this.pull(); }
+    catch (e) { this.on = false; }
+  },
+  async pull() {
+    const snap = await this.col("books").get();
+    const remote = {}; snap.docs.forEach(d => { remote[d.id] = d.data(); });
+    const locals = await IDB.list();
+    for (const [sid, m] of Object.entries(remote)) {
+      if (m.ocr) continue;
+      const loc = locals.find(b => this.sid(b.id) === sid);
+      if (loc && (loc.updatedAt || 0) >= (m.updatedAt || 0)) continue;
+      const paras = [];
+      for (let i = 0; i < m.parts; i++) { const p = await this.col("parts").doc(sid + "_" + i).get(); if (p.exists) paras.push(...p.data().paras); }
+      await IDB.put({ id: m.id, title: m.title, words: m.words, paras, cat: m.cat || "내가 넣은 책", mine: true, updatedAt: m.updatedAt });
+    }
+    for (const b of locals) if (!b.ocr && !remote[this.sid(b.id)]) await this.pushBook(await IDB.get(b.id));
+    EB.myBooks = await IDB.list();
+    if (S.tab === "ebook" && EB.mode === "lib") renderEbook();
+  },
+  async pushBook(b) {
+    if (!this.on || !b || b.ocr) return;
+    try {
+      const sid = this.sid(b.id), parts = []; let cur = [], size = 0;
+      for (const p of b.paras) { const n = p.length * 3 + 8; if (size + n > 180000 && cur.length) { parts.push(cur); cur = []; size = 0; } cur.push(p); size += n; }
+      if (cur.length || !parts.length) parts.push(cur);
+      for (let i = 0; i < parts.length; i++) await this.col("parts").doc(sid + "_" + i).set({ paras: parts[i] });
+      await this.col("books").doc(sid).set({ id: b.id, title: b.title, words: b.words || 0, cat: b.cat || "내가 넣은 책", parts: parts.length, updatedAt: b.updatedAt || Date.now() });
+    } catch (e) { if (e && e.code === "quota_exceeded") toast("계정 저장 공간이 가득 차서 책을 동기화하지 못했어요"); }
+  },
+  async delBook(id) {
+    if (!this.on) return;
+    try {
+      const sid = this.sid(id), m = await this.col("books").doc(sid).get();
+      const n = m.exists ? m.data().parts : 0;
+      await this.col("books").doc(sid).delete();
+      for (let i = 0; i < n; i++) await this.col("parts").doc(sid + "_" + i).delete();
+      await this.col("ann").doc(sid).delete();
+    } catch (e) {}
+  },
+  pushAnn(ann) {
+    if (!this.on) return;
+    clearTimeout(this.annTimer[ann.id]);
+    this.annTimer[ann.id] = setTimeout(async () => {
+      try {
+        const body = JSON.stringify({ hl: ann.hl, ink: ann.ink, und: ann.und || {} });
+        if (body.length > 250000) { toast("필기가 많아 이 책의 필기는 이 기기에만 저장돼요"); await this.col("ann").doc(this.sid(ann.id)).set({ hl: ann.hl, ink: {}, und: ann.und || {}, updatedAt: ann.updatedAt }); return; }
+        await this.col("ann").doc(this.sid(ann.id)).set({ hl: ann.hl, ink: ann.ink, und: ann.und || {}, updatedAt: ann.updatedAt });
+      } catch (e) {}
+    }, 1500);
+  },
+  async pullAnn(id) {
+    if (!this.on) return;
+    try {
+      const d = await this.col("ann").doc(this.sid(id)).get();
+      if (!d.exists) return;
+      const r = d.data();
+      if ((r.updatedAt || 0) > ((EB.ann && EB.ann.updatedAt) || 0) && EB.book && EB.book.id === id) {
+        EB.ann = { id, hl: JSON.parse(JSON.stringify(r.hl || {})), ink: JSON.parse(JSON.stringify(r.ink || {})), und: JSON.parse(JSON.stringify(r.und || {})), updatedAt: r.updatedAt };
+        IDB.put(EB.ann, "ann");
+        if (EB.mode === "read") renderReader();
+      }
+    } catch (e) {}
+  }
+};
+
+/* ===================== 탭 ===================== */
+function setTab(tab) {
+  S.tab = tab;
+  document.body.dataset.tab = tab;
+  TTS.stop();
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "view-" + tab));
+  if (tab !== "study") closeDetail();
+  if (tab === "flash") startFlash();
+  if (tab === "quiz") startQuiz();
+  if (tab === "wb") { clearArmed = false; renderWordbook(); }
+  if (tab === "study") { renderList(false); renderDetail(); }
+  if (tab === "ebook") ebInit();
+  window.scrollTo(0, 0);
+}
+
+/* ===================== 이벤트 ===================== */
+document.addEventListener("click", ev => {
+  if (!ev.target.closest("#settings,[data-act=settings]")) $("#settings").classList.remove("on");
+  if (DD && !ev.target.closest(".dd")) { DD = null; ddRerender(); }
+  if (POP && !ev.target.closest("#pop")) { closePop(); if (!ev.target.closest("[data-say]")) return; }
+  const el = ev.target.closest("[data-say],[data-act],[data-cat],[data-tab],[data-choice],[data-wbf],[data-goto],[data-del],[data-book],[data-ebdel],.item");
+  if (!el) return;
+  const d = el.dataset;
+  if (d.say !== undefined) return TTS.speak(d.say);
+  if (d.tab) return setTab(d.tab);
+  if (d.cat) { S.cat = d.cat; renderChips(); renderList(); return; }
+  if (d.choice !== undefined) return answer(+d.choice);
+  if (d.wbf) { S.wbFilter = d.wbf; return renderWordbook(); }
+  if (d.goto) { setTab("study"); select(d.goto); return; }
+  if (d.del) {
+    const w = d.del, saved = wb[w];
+    removeWord(w);
+    toast(`'${w}' 삭제했어요`, "되돌리기", () => { wb[w] = saved; saveWb(); refreshSaved(); });
+    return;
+  }
+  if (el.classList.contains("item")) return select(d.id);
+  if (d.ebdel) {
+    if (EB.delArmed !== d.ebdel) { EB.delArmed = d.ebdel; toast("한 번 더 누르면 이 책을 삭제해요"); setTimeout(() => { if (EB.delArmed === d.ebdel) EB.delArmed = null; }, 4000); return; }
+    EB.delArmed = null; const id = d.ebdel; OCRQ.queue = OCRQ.queue.filter(x => x !== id || OCRQ.queue[0] === x);
+    Promise.all([IDB.del(id), IDB.del(id, "src"), IDB.del(id, "ann"), EBSync.delBook(id)]).then(async () => { EB.myBooks = await IDB.list(); renderEbook(); toast("책을 삭제했어요"); });
+    return;
+  }
+  if (d.book) return openBookById(d.book);
+  const e = MAP.get(S.sel);
+  switch (d.act) {
+    case "settings": $("#settings").classList.toggle("on"); break;
+    case "pop-close": closePop(); break;
+    case "eb-lib": TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
+    case "eb-prev": ebGo(EB.page - 1); break;
+    case "eb-next": ebGo(EB.page + 1); break;
+    case "eb-font": settings.ebFont = Math.min(Math.max((settings.ebFont ?? 2) + (+d.d), 0), EB_FONTS.length - 1); saveSettings(); renderReader(); break;
+    case "eb-paste": EB.paste = !EB.paste; renderEbook(); if (EB.paste) setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 0); break;
+    case "eb-paste-save": {
+      const text = ($("#pasteText") || {}).value || "", title = (($("#pasteTitle") || {}).value || "").trim() || "붙여넣은 글 " + new Date().toLocaleString("ko-KR");
+      const paras = pasteParas(text);
+      if (!paras.length) { toast("붙여넣은 글이 없어요"); break; }
+      EB.paste = false; saveMyBook({ id: bookId(title, Date.now()), title, words: countWords(paras), paras });
+      break;
+    }
+    case "eb-ko": { const m = local.get("vocab.ebook.ko", {}); m[EB.book.id] = !m[EB.book.id]; local.set("vocab.ebook.ko", m); renderReader(); break; }
+    case "ko-peek": el.closest(".kow").classList.toggle("peek"); break;
+    case "eb-pen": EB.pen = !EB.pen; if (EB.pen && !PEN_COLORS[EB.tool]) EB.tool = "pen"; renderReader(); break;
+    case "pen-tool": EB.tool = d.t; if (PEN_COLORS[d.t] && !PEN_COLORS[d.t].includes(EB.color)) EB.color = PEN_COLORS[d.t][0]; renderReader(); break;
+    case "pen-color": EB.color = d.c; renderReader(); break;
+    case "pen-clear": {
+      if (!EB.clearArmed) { EB.clearArmed = true; el.textContent = "한 번 더 누르면 지워요"; setTimeout(() => { EB.clearArmed = false; if (el.isConnected) el.textContent = "이 쪽 필기 지우기"; }, 4000); break; }
+      EB.clearArmed = false;
+      document.querySelectorAll("#reader article").forEach(art => {
+        delete EB.ann.ink[inkKey(art)];
+        art.querySelectorAll(".tok[data-k]").forEach(t => delete EB.ann.hl[t.dataset.k]);
+      });
+      ANN.save(); renderReader(); toast("이 쪽의 필기를 지웠어요"); break;
+    }
+    case "eb-spread": settings.ebSpread = !isSpread(); saveSettings(); renderReader(); break;
+    case "eb-read": {
+      const ss = [...document.querySelectorAll("#reader .sent")].filter(x => /[A-Za-z]/.test(x.dataset.ctx));
+      TTS.speakAll(ss.map(x => x.dataset.ctx), i => ss.forEach((x, k) => x.classList.toggle("playing", k === i)));
+      break;
+    }
+    case "pop-add": {
+      const w = POP.w;
+      if (wb[w]) { removeWord(w); toast(`'${w}' 단어장에서 뺐어요`); }
+      else { addWord(w, POP.ctx, S.tab === "ebook" && EB.mode === "read" && EB.book ? { book: EB.book.id, bt: EB.book.title } : null); toast(`⭐ '${w}' 단어장에 담았어요`); if (S.tab === "ebook") ST.refreshMarks(); }
+      renderPop(null); break;
+    }
+    case "pop-detail": { const w = POP.w; closePop(); setTab("study"); select(w); break; }
+    case "back": closeDetail(); break;
+    case "more": S.shown += 100; renderList(false); break;
+    case "add-head":
+      if (!wb[S.sel]) { const w = S.sel, ex = exOf(e)[0]; addWord(w, ex ? ex[0] : ""); toast(`⭐ '${w}' 단어장에 담았어요`, "취소", () => removeWord(w)); }
+      else toast(`'${S.sel}' 이미 단어장에 있어요`);
+      break;
+    case "replay": { const c = $("#ahaCard"); c.querySelector(".scene").outerHTML = sceneHtml(e.detail.scene); break; }
+    case "peek": el.classList.toggle("peek"); break;
+    case "play-all": {
+      const items = [...document.querySelectorAll("#exList li")];
+      TTS.speakAll(exOf(e).map(x => x[0]), i => items.forEach((li, k) => li.classList.toggle("playing", k === i)));
+      break;
+    }
+    case "play-sense": {
+      const items = [...document.querySelectorAll(`#sense-${d.i} li`)];
+      TTS.speakAll(senses(e)[+d.i].ex.map(x => x[0]), i => items.forEach((li, k) => li.classList.toggle("playing", k === i)));
+      break;
+    }
+    case "jump": { const t = document.getElementById("sense-" + d.i); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); break; }
+    case "stop": TTS.stop(); document.querySelectorAll("#exList li, #reader .sent").forEach(li => li.classList.remove("playing")); break;
+    case "fc-flip": FC.flip = !FC.flip; renderFlash(); break;
+    case "fc-next": FC.i = (FC.i + 1) % FC.list.length; FC.flip = false; renderFlash(); break;
+    case "fc-prev": FC.i = (FC.i - 1 + FC.list.length) % FC.list.length; FC.flip = false; renderFlash(); break;
+    case "fc-shuffle": shuffle(FC.list); FC.i = 0; FC.flip = false; renderFlash(); break;
+    case "fc-rate": fcRate(+d.r); break;
+    case "dd-toggle": DD = DD === d.dd ? null : d.dd; ddRerender(); break;
+    case "dd-pick": ddPick(d.dd, d.v); break;
+    case "qz-new": startQuiz(); break;
+    case "qz-next": QZ.i++; QZ.picked = null; renderQuiz(); window.scrollTo(0, 0); break;
+    case "wb-flash": FC.src = "wb"; setTab("flash"); break;
+    case "wb-csv": exportCsv(); break;
+    case "wb-clear":
+      if (!Object.keys(wb).length) break;
+      if (!clearArmed) { clearArmed = true; renderWordbook(); setTimeout(() => { if (clearArmed) { clearArmed = false; if (S.tab === "wb") renderWordbook(); } }, 4000); }
+      else { clearArmed = false; wb = {}; saveWb(); refreshSaved(); toast("단어장을 비웠어요"); }
+      break;
+  }
+});
+document.addEventListener("change", ev => {
+  const t = ev.target;
+  if (t.id === "showKo") { S.showKo = t.checked; $("#exList").classList.toggle("hide-ko", !S.showKo); }
+  else if (t.id === "fcSrc") { FC.src = t.value; startFlash(); }
+  else if (t.id === "qzSrc") { QZ.src = t.value; startQuiz(); }
+  else if (t.id === "qzAuto") QZ.autoAdd = t.checked;
+  else if (t.dataset.known) { wb[t.dataset.known].known = t.checked; saveWb(); renderWordbook(); }
+  else if (t.id === "tier") { S.tier = t.value; renderList(); }
+  else if (t.id === "lvSel") setLv(t.value);
+  else if (t.id === "fcLv") { setLv(t.value); FC.src = "filter"; startFlash(); }
+  else if (t.id === "qzLv") { setLv(t.value); QZ.src = "filter"; startQuiz(); }
+  else if (t.id === "sort") { S.sort = t.value; renderList(); }
+  else if (t.id === "koOnly") { S.koOnly = t.checked; renderList(); }
+  else if (t.id === "voiceSel") { settings.voice = t.value; saveSettings(); TTS.speak("Hello, nice to meet you."); }
+  else if (t.id === "clickSpeak") { settings.clickSpeak = t.checked; saveSettings(); }
+  else if (t.id === "ebFile" && t.files.length) { const fs = [...t.files]; t.value = ""; importFiles(fs); }
+  else if (t.id === "ebSlider") ebGo(+t.value - 1);
+});
+let qTimer;
+document.addEventListener("input", ev => {
+  if (ev.target.id === "ebQ") { EB.q = ev.target.value; const pos = ev.target.selectionStart; renderEbook(); const n = $("#ebQ"); n.focus(); n.setSelectionRange(pos, pos); }
+  if (ev.target.id === "ebSlider") { const pg = document.querySelector(".eb-pg b"); if (pg) pg.textContent = ev.target.value; }
+});
+$("#q").addEventListener("input", ev => { clearTimeout(qTimer); qTimer = setTimeout(() => { S.q = ev.target.value; renderList(); }, 150); });
+$("#rate").addEventListener("input", ev => { settings.rate = +ev.target.value; $("#rateVal").textContent = settings.rate.toFixed(1) + "x"; saveSettings(); const r = $("#stRate"); if (r) r.textContent = settings.rate.toFixed(1) + "x"; });
+document.addEventListener("pointerdown", penDown, { passive: false });
+document.addEventListener("pointermove", penMove, { passive: false });
+document.addEventListener("pointerup", penUp);
+document.addEventListener("pointercancel", ev => { if (PEN.s && PEN.s.id === ev.pointerId) { const a = PEN.s.art; PEN.s = null; drawInk(a); } if (PEN.finger && PEN.finger.id === ev.pointerId) PEN.finger = null; });
+document.addEventListener("dragover", ev => { if (S.tab === "ebook" && EB.mode === "lib" && ev.dataTransfer && [...ev.dataTransfer.types].includes("Files")) { ev.preventDefault(); document.body.classList.add("dragover"); } });
+document.addEventListener("dragleave", ev => { if (!ev.relatedTarget) document.body.classList.remove("dragover"); });
+document.addEventListener("drop", ev => { document.body.classList.remove("dragover"); if (S.tab === "ebook" && EB.mode === "lib" && ev.dataTransfer && ev.dataTransfer.files.length) { ev.preventDefault(); importFiles(ev.dataTransfer.files); } });
+let rsTimer, lastLayout = "";
+window.addEventListener("resize", () => { clearTimeout(rsTimer); rsTimer = setTimeout(() => {
+  const lay = isSpread() + "|" + (window.innerWidth > window.innerHeight);
+  if (S.tab === "ebook" && EB.mode === "read" && !PEN.s) { if (lay !== lastLayout) renderReader(); else document.querySelectorAll("#reader article").forEach(drawInk); }
+  lastLayout = lay;
+}, 250); });
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" && POP) { closePop(); return; }
+  if (ev.key === "Escape" && $("#stModal")) { ST.closeModal(); return; }
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (S.tab === "ebook" && EB.mode === "read") {
+    if (ev.key === "ArrowRight") ebGo(EB.page + 1);
+    else if (ev.key === "ArrowLeft") ebGo(EB.page - 1);
+  }
+  if (S.tab === "flash" && FC.list.length) {
+    if (ev.code === "Space") { ev.preventDefault(); FC.flip = !FC.flip; renderFlash(); }
+    else if (ev.key === "ArrowRight") { FC.i = (FC.i + 1) % FC.list.length; FC.flip = false; renderFlash(); }
+    else if (ev.key === "ArrowLeft") { FC.i = (FC.i - 1 + FC.list.length) % FC.list.length; FC.flip = false; renderFlash(); }
+    else if (ev.key === "Enter") TTS.speak(FC.list[FC.i].w);
+    else if (FC.flip && ["1", "2", "3"].includes(ev.key)) fcRate(+ev.key - 1);
+  }
+  if (S.tab === "quiz" && QZ.qs[QZ.i]) {
+    if (QZ.picked === null && /^[1-4]$/.test(ev.key)) answer(+ev.key - 1);
+    else if (QZ.picked !== null && ev.key === "Enter") { QZ.i++; QZ.picked = null; renderQuiz(); }
+  }
+});
+
+/* ===================== 시작 ===================== */
+ST.init();
+$("#tier").innerHTML = TIERS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
+$("#lvSel").innerHTML = LVS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
+$("#rate").value = settings.rate;
+$("#rateVal").textContent = settings.rate.toFixed(1) + "x";
+$("#clickSpeak").checked = settings.clickSpeak;
+if (TTS.ok) { TTS.load(); speechSynthesis.onvoiceschanged = () => TTS.load(); }
+setSyncState("local");
+document.querySelectorAll(".wbCount").forEach(b => b.textContent = Object.keys(wb).length);
+renderChips();
+renderList();
+loadAllKo().then(() => { renderChips(); renderList(); if (S.sel) renderDetail(); if (S.tab === "wb") renderWordbook(); });
+Sync.init();

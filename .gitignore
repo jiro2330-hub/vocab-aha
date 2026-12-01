@@ -1,0 +1,16 @@
+# 영단어 아하! — GitHub에 올릴 파일만 허용하는 목록
+# 기본은 전부 제외하고(*), 아래 ! 로 적은 것만 올라가요.
+# '영어 문서'(책 본문), _build, PDF 등은 절대 올라가지 않아요.
+/*
+!/.gitignore
+!/index.html
+!/app.js
+!/words.js
+!/ebstudy.js
+!/device.js
+!/manifest.webmanifest
+!/sw.js
+!/credits.html
+!/icons/
+!/data/
+!/lib/
