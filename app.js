@@ -1025,11 +1025,27 @@ async function camPrep(file) {
     return await new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", 0.9));
   } catch (e) { return file; }
 }
+/* 파일 고르기 칸을 화면 밖에 한 번만 만들어 둠: 카메라를 여는 동안 화면이 다시 그려져도 사진을 놓치지 않게(아이폰) */
+const CAM_IN = {};
+function camInput(kind) {
+  if (CAM_IN[kind]) return CAM_IN[kind];
+  const i = document.createElement("input");
+  i.type = "file"; i.accept = "image/*";
+  if (kind === "shot") i.setAttribute("capture", "environment"); else i.multiple = true;
+  i.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0";
+  i.addEventListener("change", () => { const fs = [...(i.files || [])]; i.value = ""; if (fs.length) camAdd(fs); });
+  document.body.appendChild(i);
+  return (CAM_IN[kind] = i);
+}
 async function camAdd(files) {
-  files = [...files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(f.name));
-  if (!files.length) return;
-  CAM.open = true; EB.busy = `사진 ${files.length}장 정리 중…`; renderEbook();
-  for (const f of files) { const b = await camPrep(f); CAM.shots.push({ blob: b, url: URL.createObjectURL(b) }); }
+  try {
+    files = [...files].filter(f => !f.type || /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(f.name));
+    if (!files.length) { toast("사진 파일이 아니에요"); return; }
+    if (S.tab !== "ebook") setTab("ebook");
+    EB.mode = "lib"; CAM.open = true; EB.busy = `사진 ${files.length}장 정리 중…`; renderEbook();
+    for (const f of files) { const b = await camPrep(f); CAM.shots.push({ blob: b, url: URL.createObjectURL(b) }); }
+    toast(`사진 ${CAM.shots.length}장이 모였어요`);
+  } catch (e) { toast("사진을 넣지 못했어요: " + (e.message || e)); }
   EB.busy = ""; renderEbook();
 }
 function camReset() { CAM.shots.forEach(x => URL.revokeObjectURL(x.url)); Object.assign(CAM, { open: false, shots: [], title: "", target: "" }); }
@@ -1064,8 +1080,8 @@ function camHtml() {
       <div class="cam-ctl"><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="-1" ${i ? "" : "disabled"} title="앞으로">◀</button><button class="btn sm" data-act="cam-del" data-i="${i}" title="빼기">✕</button><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="1" ${i < n - 1 ? "" : "disabled"} title="뒤로">▶</button></div></div>`).join("")}</div>`
       : `<p class="muted cam-tip">글자가 화면에 꽉 차게, 그림자 없이 반듯하게 찍어 주세요. 여러 장을 찍으면 순서대로 한 문서가 돼요.</p>`}
     <div class="bar">
-      <label class="btn" style="cursor:pointer">📷 ${n ? "한 장 더 찍기" : "찍기"}<input type="file" id="camShot" accept="image/*" capture="environment" hidden></label>
-      <label class="btn" style="cursor:pointer">🖼️ 앨범에서 고르기<input type="file" id="camPick" accept="image/*" multiple hidden></label>
+      <button class="btn" data-act="cam-shot">📷 ${n ? "한 장 더 찍기" : "찍기"}</button>
+      <button class="btn" data-act="cam-pick">🖼️ 앨범에서 고르기</button>
     </div>
     <input id="camTitle" placeholder="문서 제목 (예: 토목 영어 교재 3장)" maxlength="80" value="${esc(CAM.title)}">
     <select id="camTarget"><option value="">새 문서로 저장</option>${EB.myBooks.filter(b => !b.ocr).map(b => `<option value="${esc(b.id)}" ${CAM.target === b.id ? "selected" : ""}>'${esc(b.title)}' 뒤에 이어 붙이기</option>`).join("")}</select>
@@ -1298,7 +1314,7 @@ function renderEbook() {
     <div class="bar">
       <input type="search" id="ebQ" placeholder="책 제목 검색" value="${esc(EB.q)}" style="flex:1;min-width:160px">
       <label class="btn primary" style="cursor:pointer">＋ 파일 넣기<input type="file" id="ebFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label>
-      <label class="btn" style="cursor:pointer">📷 사진 찍기<input type="file" id="camShot" accept="image/*" capture="environment" hidden></label>
+      <button class="btn" data-act="cam-shot">📷 사진 찍기</button>
       <button class="btn" data-act="eb-paste">📋 붙여넣기</button>
     </div>
     ${camHtml()}
@@ -1632,6 +1648,8 @@ document.addEventListener("click", ev => {
     case "eb-prev": ebGo(EB.page - 1); break;
     case "eb-next": ebGo(EB.page + 1); break;
     case "eb-font": settings.ebFont = Math.min(Math.max((settings.ebFont ?? 2) + (+d.d), 0), EB_FONTS.length - 1); saveSettings(); renderReader(); break;
+    case "cam-shot": camInput("shot").click(); break;
+    case "cam-pick": camInput("pick").click(); break;
     case "cam-move": { const i = +d.i, j = i + (+d.d); if (CAM.shots[j]) { [CAM.shots[i], CAM.shots[j]] = [CAM.shots[j], CAM.shots[i]]; renderEbook(); } break; }
     case "cam-del": { const [x] = CAM.shots.splice(+d.i, 1); if (x) URL.revokeObjectURL(x.url); renderEbook(); break; }
     case "cam-cancel": camReset(); renderEbook(); break;
