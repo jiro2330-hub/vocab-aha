@@ -112,8 +112,8 @@ function setSyncState(s) {
     cloud:   ["☁️ 동기화", "단어장이 내 Claude 계정에 저장되어 PC·폰에서 똑같이 보입니다."],
     offline: ["⚠️ 오프라인", "계정 저장소에 연결하지 못했어요. 이 기기에 먼저 저장하고, 연결되면 다시 맞춥니다."]
   };
-  $("#sync").textContent = map[s][0];
-  $("#sync").classList.toggle("cloud", s === "cloud");
+  const sy = $("#sync");
+  if (sy) { sy.textContent = map[s][0]; sy.classList.toggle("cloud", s === "cloud"); }
   $("#syncNote").textContent = map[s][1];
 }
 const Sync = {
@@ -366,11 +366,15 @@ function filtered() {
   return list;
 }
 function renderChips() {
-  $("#chips").innerHTML = CATS.map(([k, n]) => {
-    const c = k === "all" ? ENTRIES.length : ENTRIES.filter(e => catsOf(e).includes(k)).length;
-    if (!c) return "";   // 목록 파일이 아직 없는 분류는 숨김
-    return `<button class="chip ${S.cat === k ? "on" : ""}" data-cat="${k}">${n}<small>${c.toLocaleString()}</small></button>`;
+  // 범위(빈도)와 분류(회화·토익·초등·중등·고등)를 한 선택 상자로
+  const tiers = TIERS.map(([k, n]) => `<option value="t:${k}">${n}</option>`).join("");
+  const cats = CATS.filter(([k]) => k !== "all").map(([k, n]) => {
+    const c = ENTRIES.filter(e => catsOf(e).includes(k)).length;
+    return c ? `<option value="c:${k}">${n} ${c.toLocaleString()}</option>` : "";
   }).join("");
+  const el = $("#tier");
+  el.innerHTML = `<optgroup label="빈도 범위">${tiers}</optgroup>` + (cats ? `<optgroup label="분류">${cats}</optgroup>` : "");
+  el.value = S.cat !== "all" ? "c:" + S.cat : "t:" + S.tier;
 }
 function itemHtml(e) {
   const f = freqInfo(e), ko = mainKo(e), n = senses(e) ? senses(e).length : 0;
@@ -384,14 +388,7 @@ function itemHtml(e) {
 }
 function renderList(reset = true) {
   if (reset) { LIST = filtered(); S.shown = 100; }
-  const withKo = ENTRIES.filter(hasKo).length;
-  $("#count").textContent = `${LIST.length.toLocaleString()}개 단어 (한국어 뜻 ${withKo.toLocaleString()}개 · 상세판 ${ENTRIES.filter(e => e.detail).length.toLocaleString()}개) · ★ = 실제 사용 빈도`;
-  const SRC = { talk: "영화·드라마 자막에 많이 나오는 단어 3,000개 (OpenSubtitles 빈도, FrequencyWords)",
-    toeic: "TOEIC Service List 1.1 (Browne & Culligan, CC BY-SA 4.0)",
-    elem: "2022 개정 영어과 교육과정 기본 어휘 중 초등 권장(*) 800개",
-    mid: "2022 개정 영어과 교육과정 기본 어휘 중 중학교·고교 공통 권장(**) 1,200개",
-    high: "2022 개정 영어과 교육과정 기본 어휘 중 고교 선택과목 권장 1,000개" };
-  if (SRC[S.cat]) $("#count").textContent += ` · 분류 기준: ${SRC[S.cat]}`;
+  $("#count").textContent = "";
   $("#list").innerHTML = LIST.slice(0, S.shown).map(itemHtml).join("") +
     (LIST.length > S.shown ? `<li class="more"><button class="btn" data-act="more">더 보기 (${(LIST.length - S.shown).toLocaleString()}개 남음)</button></li>` : "") ||
     `<li class="empty">검색 결과가 없어요</li>`;
@@ -819,6 +816,57 @@ const EB = { mode: "lib", book: null, paras: [], pages: [], page: 0, q: "", myBo
 const ebPos = () => local.get("vocab.ebook.pos", {});
 function saveEbPos() { const p = ebPos(); p[EB.book.id] = { page: EB.page, total: EB.pages.length, at: Date.now() }; local.set("vocab.ebook.pos", p); }
 const EB_FONTS = [.75, .8125, .875, 1, 1.125, 1.25, 1.375];
+// E북 글씨체 (영문 + 한글 짝)
+const EB_FAMS = [
+  ["serif", "명조 (기본)", `"Literata",Georgia,"Noto Serif KR",serif`, ""],
+  ["batang", "고운 바탕", `"Lora","Gowun Batang",Georgia,serif`, "Lora:wght@400;600&family=Gowun+Batang:wght@400;700"],
+  ["sans", "고딕", `"Inter","Noto Sans KR",sans-serif`, "Inter:wght@400;600"],
+  ["round", "둥근 고딕", `"Nunito","Gowun Dodum",sans-serif`, "Nunito:wght@400;600&family=Gowun+Dodum"],
+  ["hand", "손글씨", `"Patrick Hand","Gaegu",cursive`, "Patrick+Hand&family=Gaegu:wght@400;700"]
+];
+const ebFam = () => EB_FAMS.find(f => f[0] === settings.ebFam) || EB_FAMS[0];
+function loadEbFam(f) {
+  if (!f[3] || document.getElementById("ebfam-" + f[0])) return;
+  const l = document.createElement("link");
+  l.rel = "stylesheet"; l.id = "ebfam-" + f[0];
+  l.href = "https://fonts.googleapis.com/css2?family=" + f[3] + "&display=swap";
+  document.head.appendChild(l);
+}
+/* 책 표지: 실제 출판사 표지(저작권) 대신 책마다 색과 상징을 정해 직접 그린 표지 */
+const COVER_MOTIFS = [
+  [/1984/, "👁️"], [/christmas carol/, "🕯️"], [/huckleberry/, "🛶"], [/alice/, "🐇"], [/animal farm/, "🐷"], [/anna karenina/, "🚂"],
+  [/owen meany/, "⚾"], [/two cities/, "🗼"], [/town like alice/, "🦘"], [/artemis/, "🧚"], [/black beauty/, "🐴"], [/brave new/, "🧪"],
+  [/brideshead/, "🏰"], [/bridget/, "📔"], [/corelli/, "🪕"], [/catcher/, "🧢"], [/chocolate/, "🍫"], [/crime and punishment/, "⚖️"],
+  [/copperfield/, "✒️"], [/quixote/, "🐎"], [/dracula/, "🦇"], [/dubliners/, "🍀"], [/^emma/, "💌"], [/grandet/, "💰"],
+  [/frankenstein/, "⚡"], [/gone with/, "🌪️"], [/mister tom/, "🧒"], [/good omens/, "😇"], [/great expectations/, "🕰️"], [/grimm|household tales/, "🍎"],
+  [/gulliver/, "⛵"], [/heidi/, "⛰️"], [/holes/, "🕳️"], [/jane eyre/, "🔥"], [/kane and abel/, "👬"], [/mis[eé]rables/, "🥖"],
+  [/little women/, "👭"], [/lord of the rings/, "💍"], [/cholera/, "🌺"], [/bovary/, "🌹"], [/geisha/, "🌸"], [/sherlock/, "🔍"],
+  [/metamorphosis/, "🪲"], [/middlemarch/, "🏘️"], [/midnight/, "🕛"], [/moby/, "🐋"], [/northanger/, "🏚️"], [/nostromo/, "⛏️"],
+  [/underground/, "📝"], [/mice and men/, "🐁"], [/oliver twist/, "🎩"], [/solitude/, "🦋"], [/paradise lost/, "🐍"], [/persuasion/, "⚓"],
+  [/pinocchio/, "🤥"], [/pride and prejudice/, "💃"], [/rebecca/, "🌊"], [/siddhartha/, "🪷"], [/terror and mystery/, "👻"], [/tess/, "🌾"],
+  [/tom sawyer/, "🎣"], [/call of the wild/, "🐺"], [/colou?r of magic/, "🐢"], [/monte cristo/, "🗝️"], [/da vinci/, "🖼️"], [/gatsby/, "🍸"],
+  [/jungle book/, "🐯"], [/the jungle/, "🏭"], [/mohicans/, "🏹"], [/sleepy hollow/, "🎃"], [/wardrobe/, "🦁"], [/lord of the flies/, "🐚"],
+  [/lost world/, "🦕"], [/moonstone/, "💎"], [/phantom/, "🎭"], [/dorian/, "🖼️"], [/pilgrim/, "🚶"], [/pillars/, "⛪"], [/provost/, "🏛️"],
+  [/ragged/, "🖌️"], [/scarlet letter/, "🅰️"], [/the stand/, "🌐"], [/jekyll/, "🧪"], [/thirty-?nine/, "🪜"], [/thorn birds/, "🌵"],
+  [/turn of the screw/, "🕯️"], [/war of the worlds/, "🛸"], [/willows/, "🐸"], [/wizard of oz/, "🌈"], [/mockingbird/, "🐦"],
+  [/treasure island/, "🏴‍☠️"], [/leagues/, "🐙"], [/ulysses/, "🌊"], [/vanity fair/, "🎪"], [/war and peace/, "❄️"], [/watership/, "🐇"],
+  [/wuthering/, "🌬️"], [/hitchhiker/, "🌌"], [/game of thrones|clash of kings|storm of swords|feast for crows/, "👑"]
+];
+const COVER_PAL = [["#1f3b4d", "#3f7c8c"], ["#5b2333", "#b04a4a"], ["#2d3a2e", "#5f8a5a"], ["#3b2f5c", "#8268b8"], ["#6b3e1e", "#c9853a"],
+  ["#1e2a44", "#4a63a8"], ["#4a1f3d", "#a8487a"], ["#2b4b4a", "#5aa39a"], ["#3d3a33", "#8d8270"], ["#5a2a1a", "#d06a3c"], ["#203040", "#6a8fb0"], ["#3a3046", "#9a7fa8"]];
+function coverLabel(t) {
+  const w = t.replace(/\(.*?\)/g, "").replace(/^(the|a|an) /i, "").replace(/^(adventures of|the adventures of|the strange case of|the memoirs of|memoirs of|the return of|return of) /i, "").split(/\s+/);
+  let out = ""; for (const x of w) { if ((out + " " + x).trim().length > 16) break; out = (out + " " + x).trim(); }
+  return out || w[0].slice(0, 12);
+}
+function coverHtml(b) {
+  const t = (b.title || "").toLowerCase();
+  const m = COVER_MOTIFS.find(([re]) => re.test(t));
+  let h = 0; for (const c of b.title || "") h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const [c1, c2] = COVER_PAL[h % COVER_PAL.length];
+  const icon = m ? m[1] : b.mine ? "📄" : "";
+  return `<div class="eb-cover" style="background:linear-gradient(160deg,${c1},${c2})">${icon ? `<span class="cv-ic">${icon}</span>` : `<span class="cv-ch">${esc((b.title || "?").slice(0, 1))}</span>`}<span class="cv-t">${esc(coverLabel(b.title || ""))}</span></div>`;
+}
 const absUrl = p => new URL(p, location.href).href;
 const HANGUL = /[가-힣ㄱ-ㅎㅏ-ㅣ]/;
 const OCR_BLOCKED = location.protocol === "file:";   // PC에서 index.html을 파일로 직접 열면 브라우저 보안상 글자 인식 작업자를 못 띄움
@@ -852,6 +900,7 @@ async function ebInit() {
   if (!EB.libLoaded) {
     EB.libLoaded = true;
     try { await loadScript(encodeURI(EB_DIR + "library.js")); } catch (e) {}
+    try { await loadScript("classics/library.js"); } catch (e) {}
     EB.myBooks = await IDB.list();
     OCRQ.resume();
   }
@@ -1307,13 +1356,22 @@ const OCRQ = {
   }
 };
 
+/* 서재 목록: 저작권 만료 고전(어디서나) + PC 전용 책 + 내가 넣은 책
+   같은 책이 PC에도 있으면 고전판을 보여 주고, PC판은 읽던 기록이 있을 때만 남긴다 */
+function libBooks() {
+  const pc = VOCAB.library || [], cl = VOCAB.classics || [], pos = ebPos();
+  const stem = b => (b.src || "").split("/").pop().replace(/\.[a-z]+$/i, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const clStems = new Set(cl.map(b => b.pc));
+  const pcShown = pc.filter(b => !clStems.has(stem(b)) || pos[b.id]).map(b => clStems.has(stem(b)) ? { ...b, title: b.title + " (PC 원본)" } : b);
+  return [...cl, ...pcShown];
+}
 async function openBookById(id) {
-  const meta = (VOCAB.library || []).find(b => b.id === id) || EB.myBooks.find(b => b.id === id);
+  const meta = libBooks().find(b => b.id === id) || EB.myBooks.find(b => b.id === id);
   if (!meta) return;
   EB.busy = `'${meta.title}' 불러오는 중…`; renderEbook();
   let paras = VOCAB.books[id];
   if (!paras && meta.mine) { const b = await IDB.get(id); paras = b && b.paras; }
-  if (!paras) { try { await loadScript(encodeURI(EB_DIR + "books/" + id + ".js")); paras = VOCAB.books[id]; } catch (e) {} }
+  if (!paras) { try { await loadScript(meta.pd ? "classics/books/" + id + ".js" : encodeURI(EB_DIR + "books/" + id + ".js")); paras = VOCAB.books[id]; } catch (e) {} }
   EB.busy = "";
   if (!paras || (!paras.length && !(meta.ocr))) { toast("책을 불러오지 못했어요"); renderEbook(); return; }
   if (!paras.length) { toast("아직 글자 인식 중이에요. 조금 뒤에 다시 열어 주세요"); renderEbook(); return; }
@@ -1374,14 +1432,14 @@ function renderEbook() {
   if (EB.mode === "read" && EB.book) return renderReader();
   const pos = ebPos();
   const q = EB.q.trim().toLowerCase();
-  const all = [...(VOCAB.library || []), ...EB.myBooks].filter(b => !q || b.title.toLowerCase().includes(q));
+  const all = [...libBooks(), ...EB.myBooks].filter(b => !q || b.title.toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q));
   const cats = [...new Set(all.map(b => b.cat))];
   const fmtW = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "만 단어" : (n || 0).toLocaleString() + " 단어";
   const card = b => { const p = pos[b.id]; const pct = p && p.total ? Math.round((p.page + 1) / p.total * 100) : 0;
     const ocr = b.ocr && b.ocr.done < b.ocr.total;
     return `<div class="eb-card" data-book="${esc(b.id)}">
-      <div class="eb-cover">${esc(b.title.slice(0, 1))}</div>
-      <div class="eb-info"><b>${esc(b.title)}</b><span class="muted">${ocr ? `🔎 글자 인식 중 ${b.ocr.done} / ${b.ocr.total}${b.ocr.kind === "pdf" ? "쪽" : "장"}` : fmtW(b.words) + (p ? ` · ${pct}% 읽음` : "")}</span>
+      ${coverHtml(b)}
+      <div class="eb-info"><b>${esc(b.title)}</b>${b.author ? `<span class="eb-author">${esc(b.author)}${b.year ? " · " + b.year : ""}</span>` : ""}<span class="muted">${ocr ? `🔎 글자 인식 중 ${b.ocr.done} / ${b.ocr.total}${b.ocr.kind === "pdf" ? "쪽" : "장"}` : fmtW(b.words) + (p ? ` · ${pct}% 읽음` : "")}</span>
       ${ocr ? "" : `<span class="st-badges">${ST.cardBadge(b)}</span>`}
       ${ocr ? `<span class="eb-prog ocr"><i style="width:${Math.round(b.ocr.done / b.ocr.total * 100)}%"></i></span>` : p ? `<span class="eb-prog"><i style="width:${pct}%"></i></span>` : ""}</div>
       ${b.mine ? `<button class="pop-x" data-ebdel="${esc(b.id)}" title="삭제">✕</button>` : ""}</div>`; };
@@ -1424,6 +1482,7 @@ function renderReader() {
     return;
   }
   const fi = Math.min(Math.max(settings.ebFont ?? 2, 0), EB_FONTS.length - 1);
+  const fam = ebFam(); loadEbFam(fam);
   const spread = isSpread();
   if (spread && EB.page % 2) EB.page--;
   const shown = spread ? [EB.page, EB.page + 1].filter(n => n < total) : [EB.page];
@@ -1439,6 +1498,7 @@ function renderReader() {
       ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
       <button class="btn sm ${EB.pen ? "on" : ""}" data-act="eb-pen" title="펜 모드">✏️ 펜</button>
       ${isTablet() && matchMedia("(orientation:landscape)").matches ? `<button class="btn sm ${spread ? "on" : ""}" data-act="eb-spread" title="두 쪽 펼치기">📖 두 쪽</button>` : ""}
+      <select id="ebFam" class="eb-fam" title="글씨체">${EB_FAMS.map(f => `<option value="${f[0]}" ${ebFam()[0] === f[0] ? "selected" : ""}>Aa ${f[1]}</option>`).join("")}</select>
       <button class="btn sm" data-act="eb-font" data-d="-1" title="글자 작게">A−</button>
       <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
       <button class="btn sm" data-act="eb-read" title="이 페이지 읽어 주기">🔊</button>
@@ -1452,9 +1512,9 @@ function renderReader() {
       <span class="muted pen-tip">펜(또는 마우스)으로 쓰고, 손가락으로 넘기기·스크롤 · 펜으로 단어를 톡 누르면 설명 창</span>
     </div>` : ""}
     ${ST.barHtml()}
-    <div class="eb-pages ${spread ? "spread" : ""} ${hide ? "hideko" : ""} ${EB.pen ? "penmode" : ""}" id="reader">
+    <div class="eb-pages fam-${fam[0]} ${spread ? "spread" : ""} ${hide ? "hideko" : ""} ${EB.pen ? "penmode" : ""}" id="reader">
       ${shown.map(n => { const [a, b] = EB.pages[n];
-        return `<article class="panel reader" data-pg="${n}" style="font-size:${EB_FONTS[fi]}rem">
+        return `<article class="panel reader" data-pg="${n}" style="font-size:${EB_FONTS[fi]}rem;font-family:${fam[2].replace(/"/g, "'")}">
           ${EB.paras.slice(a, b).map((p, k) => `<p data-p="${a + k}" class="${HANGUL.test(p) && !/[A-Za-z]{2,}/.test(p) ? "kop" : ""}">${sentHtml(p)}</p>`).join("")}
           <canvas class="ink"></canvas><div class="ink-note"></div>
           ${spread ? `<div class="pg-no">${n + 1}</div>` : ""}
@@ -1491,7 +1551,7 @@ function applyHl(art) {
   });
 }
 /* ===== 자유 필기 (글자 크기·화면 폭이 같을 때만 제자리) ===== */
-const inkKey = art => `${settings.ebFont ?? 2}|${EB.hasKo && koHidden() ? 1 : 0}|${art.dataset.pg}`;   // 글자 크기·해설 숨김에 따라 줄 위치가 달라지므로 따로 저장
+const inkKey = art => `${settings.ebFont ?? 2}${ebFam()[0] === "serif" ? "" : ":" + ebFam()[0]}|${EB.hasKo && koHidden() ? 1 : 0}|${art.dataset.pg}`;   // 글자 크기·해설 숨김에 따라 줄 위치가 달라지므로 따로 저장
 function sizeCanvas(art) {
   const c = art.querySelector("canvas.ink"), dpr = window.devicePixelRatio || 1;
   const w = art.clientWidth, h = art.scrollHeight;
@@ -1515,7 +1575,7 @@ function drawInk(art) {
   let hidden = 0;
   for (const s of list) { if (Math.abs(s.w - w) / w > 0.03) { hidden++; continue; } strokePath(ctx, s, w / s.w); }
   const other = Object.entries((EB.ann && EB.ann.ink) || {}).filter(([k, v]) => k.split("|").pop() === art.dataset.pg && k !== inkKey(art) && v.length);
-  const desc = ([k]) => { const [f, h] = k.split("|"); return `글자 크기 ${+f + 1}단계${h === "1" ? "·해설 숨김" : "·해설 보임"}`; };
+  const desc = ([k]) => { const [f, h] = k.split("|"); const [sz, fm] = f.split(":"); const fn = (EB_FAMS.find(x => x[0] === (fm || "serif")) || EB_FAMS[0])[1].replace(" (기본)", ""); return `글자 크기 ${+sz + 1}단계·${fn}${h === "1" ? "·해설 숨김" : "·해설 보임"}`; };
   const note = art.querySelector(".ink-note");
   note.textContent = hidden || other.length ? `✏️ 이 쪽의 필기 일부는 ${other.length ? [...new Set(other.map(desc))].join(", ") + " 상태에서" : "다른 화면 폭(가로/세로)에서"} 보여요` : "";
 }
@@ -1835,8 +1895,13 @@ document.addEventListener("change", ev => {
   else if (t.id === "qzSrc") { QZ.src = t.value; startQuiz(); }
   else if (t.id === "qzAuto") QZ.autoAdd = t.checked;
   else if (t.dataset.known) { wb[t.dataset.known].known = t.checked; saveWb(); renderWordbook(); }
-  else if (t.id === "tier") { S.tier = t.value; renderList(); }
+  else if (t.id === "tier") {
+    const [kind, k] = t.value.split(":");
+    if (kind === "c") { S.cat = k; S.tier = "all"; } else { S.tier = k; S.cat = "all"; }
+    renderList();
+  }
   else if (t.id === "lvSel") setLv(t.value);
+  else if (t.id === "ebFam") { settings.ebFam = t.value; saveSettings(); renderReader(); }
   else if (t.id === "fcLv") { setLv(t.value); FC.src = "filter"; startFlash(); }
   else if (t.id === "qzLv") { setLv(t.value); QZ.src = "filter"; startQuiz(); }
   else if (t.id === "sort") { S.sort = t.value; renderList(); }
@@ -1893,8 +1958,7 @@ document.addEventListener("keydown", ev => {
 
 /* ===================== 시작 ===================== */
 ST.init();
-$("#tier").innerHTML = TIERS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
-$("#lvSel").innerHTML = LVS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
+{ const lv = $("#lvSel"); if (lv) lv.innerHTML = LVS.map(([k, n]) => `<option value="${k}">${n}</option>`).join(""); }
 $("#rate").value = settings.rate;
 $("#rateVal").textContent = settings.rate.toFixed(1) + "x";
 $("#clickSpeak").checked = settings.clickSpeak;
@@ -1905,3 +1969,14 @@ renderChips();
 renderList();
 loadAllKo().then(() => { renderChips(); renderList(); if (S.sel) renderDetail(); if (S.tab === "wb") renderWordbook(); });
 Sync.init();
+
+/* v2 디자인 미리보기 전환 */
+(function () {
+  const cb = document.getElementById("designV2");
+  if (!cb) return;
+  cb.checked = document.body.classList.contains("v2");
+  cb.addEventListener("change", () => {
+    document.body.classList.toggle("v2", cb.checked);
+    try { localStorage.setItem("vocab.design", cb.checked ? "v2" : "v1"); } catch (e) {}
+  });
+})();
