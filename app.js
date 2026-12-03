@@ -344,7 +344,7 @@ document.addEventListener("click", e => {
 }, true);
 
 /* ===================== 상태 ===================== */
-const S = { tab: "study", cat: "all", tier: "all", lv: "all", q: "", sel: null, showKo: true, wbFilter: "all", sort: "freq", koOnly: false, shown: 100 };
+const S = { tab: "study", cat: "all", tier: "all", lv: "all", q: "", sel: null, showKo: true, wbFilter: "all", sort: "abc", koOnly: false, shown: 100 };
 let LIST = [];
 
 /* ===================== 학습: 목록 ===================== */
