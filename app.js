@@ -817,12 +817,25 @@ const ebPos = () => local.get("vocab.ebook.pos", {});
 function saveEbPos() { const p = ebPos(); p[EB.book.id] = { page: EB.page, total: EB.pages.length, at: Date.now() }; local.set("vocab.ebook.pos", p); }
 const EB_FONTS = [.75, .8125, .875, 1, 1.125, 1.25, 1.375];
 // E북 글씨체 (영문 + 한글 짝)
-const EB_FAMS = [
-  ["serif", "명조 (기본)", `"Literata",Georgia,"Noto Serif KR",serif`, ""],
-  ["batang", "고운 바탕", `"Lora","Gowun Batang",Georgia,serif`, "Lora:wght@400;600&family=Gowun+Batang:wght@400;700"],
-  ["sans", "고딕", `"Inter","Noto Sans KR",sans-serif`, "Inter:wght@400;600"],
-  ["round", "둥근 고딕", `"Nunito","Gowun Dodum",sans-serif`, "Nunito:wght@400;600&family=Gowun+Dodum"],
-  ["hand", "손글씨", `"Patrick Hand","Gaegu",cursive`, "Patrick+Hand&family=Gaegu:wght@400;700"]
+const EB_FAMS = [   // [키, 이름, 글꼴 목록, 구글 폰트 family 값, 분류] — 모두 SIL 오픈 폰트 라이선스(OFL) 무료 글꼴
+  ["serif", "명조 (기본)", `"Literata",Georgia,"Noto Serif KR",serif`, "", "명조"],
+  ["batang", "고운 바탕", `"Lora","Gowun Batang",Georgia,serif`, "Lora:wght@400;600&family=Gowun+Batang:wght@400;700", "명조"],
+  ["nmyeongjo", "나눔명조", `"EB Garamond","Nanum Myeongjo",Georgia,serif`, "EB+Garamond:wght@400;600&family=Nanum+Myeongjo:wght@400;700", "명조"],
+  ["hahmlet", "함렛", `"Merriweather","Hahmlet",Georgia,serif`, "Merriweather:wght@400;700&family=Hahmlet:wght@400;600", "명조"],
+  ["songmyung", "송명", `"Crimson Pro","Song Myung",Georgia,serif`, "Crimson+Pro:wght@400;600&family=Song+Myung", "명조"],
+  ["sans", "고딕", `"Inter","Noto Sans KR",sans-serif`, "Inter:wght@400;600", "고딕"],
+  ["ngothic", "나눔고딕", `"Source Sans 3","Nanum Gothic",sans-serif`, "Source+Sans+3:wght@400;600&family=Nanum+Gothic:wght@400;700", "고딕"],
+  ["plex", "IBM 플렉스", `"IBM Plex Sans","IBM Plex Sans KR",sans-serif`, "IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600", "고딕"],
+  ["easy", "읽기 쉬운 고딕", `"Atkinson Hyperlegible","Noto Sans KR",sans-serif`, "Atkinson+Hyperlegible:wght@400;700", "고딕"],
+  ["round", "둥근 고딕", `"Nunito","Gowun Dodum",sans-serif`, "Nunito:wght@400;600&family=Gowun+Dodum", "둥근·귀여운"],
+  ["jua", "주아", `"Fredoka","Jua",sans-serif`, "", "둥근·귀여운"],
+  ["dongle", "동글", `"Quicksand","Dongle",sans-serif`, "Quicksand:wght@400;600&family=Dongle:wght@400;700", "둥근·귀여운"],
+  ["yeonsung", "연성", `"Comic Neue","Yeon Sung",sans-serif`, "Comic+Neue:wght@400;700&family=Yeon+Sung", "둥근·귀여운"],
+  ["hand", "손글씨", `"Patrick Hand","Gaegu",cursive`, "Patrick+Hand&family=Gaegu:wght@400;700", "손글씨"],
+  ["npen", "나눔펜", `"Kalam","Nanum Pen Script",cursive`, "Kalam:wght@400;700&family=Nanum+Pen+Script", "손글씨"],
+  ["poorstory", "푸어 스토리", `"Short Stack","Poor Story",cursive`, "Short+Stack&family=Poor+Story", "손글씨"],
+  ["himelody", "하이 멜로디", `"Indie Flower","Hi Melody",cursive`, "Indie+Flower&family=Hi+Melody", "손글씨"],
+  ["brush", "붓글씨", `"Caveat","Nanum Brush Script",cursive`, "Caveat:wght@400;600&family=Nanum+Brush+Script", "손글씨"]
 ];
 const ebFam = () => EB_FAMS.find(f => f[0] === settings.ebFam) || EB_FAMS[0];
 function loadEbFam(f) {
@@ -831,6 +844,33 @@ function loadEbFam(f) {
   l.rel = "stylesheet"; l.id = "ebfam-" + f[0];
   l.href = "https://fonts.googleapis.com/css2?family=" + f[3] + "&display=swap";
   document.head.appendChild(l);
+}
+function loadEbFamPreview() {   // 메뉴 미리보기용: 글꼴 이름 글자만 조금 받아 옴
+  EB_FAMS.forEach(f => {
+    if (!f[3] || document.getElementById("ebfam-" + f[0]) || document.getElementById("ebfamp-" + f[0])) return;
+    const l = document.createElement("link");
+    l.rel = "stylesheet"; l.id = "ebfamp-" + f[0];
+    l.href = "https://fonts.googleapis.com/css2?family=" + f[3] + "&text=" + encodeURIComponent("Aa" + f[1]) + "&display=swap";
+    document.head.appendChild(l);
+  });
+}
+function ebFamMenuHtml() {
+  const cur = ebFam()[0], cats = [...new Set(EB_FAMS.map(f => f[4]))];
+  return cats.map(c => `<div class="ebf-cat">${c}</div>` + EB_FAMS.filter(f => f[4] === c).map(f =>
+    `<button class="dd-opt ebf-opt ${f[0] === cur ? "on" : ""}" data-act="eb-fam-pick" data-f="${f[0]}" style="font-family:${f[2].replace(/"/g, "'")}">
+      <span>Aa ${f[1]}</span>${f[0] === cur ? "<small>✓</small>" : ""}</button>`).join("")).join("");
+}
+function toggleEbFamMenu(open) {
+  const box = $("#ebFamDD"); if (!box) return;
+  const menu = box.querySelector(".dd-menu");
+  open = open ?? !box.classList.contains("open");
+  box.classList.toggle("open", open);
+  if (!open) { menu.hidden = true; return; }
+  loadEbFamPreview();
+  menu.innerHTML = ebFamMenuHtml(); menu.hidden = false; menu.style.left = "0px";
+  const r = menu.getBoundingClientRect(), over = r.right - (innerWidth - 8);
+  if (over > 0) menu.style.left = Math.max(-r.left + 8, -over) + "px";
+  const on = menu.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
 }
 /* 책 표지: 실제 출판사 표지(저작권) 대신 책마다 색과 상징을 정해 직접 그린 표지 */
 const COVER_MOTIFS = [
@@ -1498,7 +1538,7 @@ function renderReader() {
       ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
       <button class="btn sm ${EB.pen ? "on" : ""}" data-act="eb-pen" title="펜 모드">✏️ 펜</button>
       ${isTablet() && matchMedia("(orientation:landscape)").matches ? `<button class="btn sm ${spread ? "on" : ""}" data-act="eb-spread" title="두 쪽 펼치기">📖 두 쪽</button>` : ""}
-      <select id="ebFam" class="eb-fam" title="글씨체">${EB_FAMS.map(f => `<option value="${f[0]}" ${ebFam()[0] === f[0] ? "selected" : ""}>Aa ${f[1]}</option>`).join("")}</select>
+      <div class="dd eb-fam-dd" id="ebFamDD"><button class="btn sm dd-btn eb-fam" data-act="eb-fam-menu" title="글씨체 고르기" style="font-family:${fam[2].replace(/"/g, "'")}">Aa ${fam[1]} <span class="dd-car">▾</span></button><div class="dd-menu ebf-menu" hidden></div></div>
       <button class="btn sm" data-act="eb-font" data-d="-1" title="글자 작게">A−</button>
       <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
       <button class="btn sm" data-act="eb-read" title="이 페이지 읽어 주기">🔊</button>
@@ -1752,6 +1792,7 @@ function setTab(tab) {
 document.addEventListener("click", ev => {
   if (!ev.target.closest("#settings,[data-act=settings]")) $("#settings").classList.remove("on");
   if (DD && !ev.target.closest(".dd")) { DD = null; ddRerender(); }
+  if (!ev.target.closest("#ebFamDD")) toggleEbFamMenu(false);
   if (POP && !ev.target.closest("#pop")) { closePop(); if (!ev.target.closest("[data-say]")) return; }
   const el = ev.target.closest("[data-say],[data-act],[data-cat],[data-tab],[data-choice],[data-wbf],[data-goto],[data-del],[data-book],[data-ebdel],.item");
   if (!el) return;
@@ -1783,6 +1824,8 @@ document.addEventListener("click", ev => {
     case "eb-lib": EB.edit = false; TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
     case "eb-prev": ebGo(EB.page - 1); break;
     case "eb-next": ebGo(EB.page + 1); break;
+    case "eb-fam-menu": toggleEbFamMenu(); break;
+    case "eb-fam-pick": settings.ebFam = d.f; saveSettings(); renderReader(); break;
     case "eb-font": settings.ebFont = Math.min(Math.max((settings.ebFont ?? 2) + (+d.d), 0), EB_FONTS.length - 1); saveSettings(); renderReader(); break;
     case "cam-shot": camInput("shot").click(); break;
     case "cam-pick": camInput("pick").click(); break;
@@ -1936,6 +1979,7 @@ window.addEventListener("resize", () => { clearTimeout(rsTimer); rsTimer = setTi
   lastLayout = lay;
 }, 250); });
 document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" && $("#ebFamDD.open")) { toggleEbFamMenu(false); return; }
   if (ev.key === "Escape" && POP) { closePop(); return; }
   if (ev.key === "Escape" && $("#stModal")) { ST.closeModal(); return; }
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;

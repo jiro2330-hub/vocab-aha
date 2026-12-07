@@ -1,5 +1,5 @@
 // 영단어 아하! — 오프라인 저장(서비스 워커). _build/build_pwa.py 가 만든 파일이에요. 직접 고치지 마세요.
-const CACHE = "aha-20261207-1710";
+const CACHE = "aha-20261207-1849";
 const PRECACHE = ["classics/library.js", "./", "index.html", "app.js", "words.js", "ebstudy.js", "device.js", "manifest.webmanifest", "credits.html", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "data/cats.js", "data/detail-files.js", "data/detail-p01.js", "data/detail-p02.js", "data/detail-p03.js", "data/detail-p04.js", "data/detail-p05.js", "data/detail-p06.js", "data/detail-p07.js", "data/detail-p08.js", "data/detail-p09.js", "data/detail-p10.js", "data/detail-p11.js", "data/detail-p12.js", "data/detail-p13.js", "data/detail-p14.js", "data/detail-p15.js", "data/detail-p16.js", "data/detail-p17.js", "data/detail-p18.js", "data/detail-p19.js", "data/detail-p20.js", "data/detail-p21.js", "data/detail-p22.js", "data/en-00.js", "data/en-01.js", "data/en-02.js", "data/en-03.js", "data/en-04.js", "data/en-05.js", "data/en-06.js", "data/en-07.js", "data/en-08.js", "data/en-09.js", "data/index.js", "data/ko-001.js", "data/ko-002.js", "data/ko-003.js", "data/ko-004.js", "data/ko-files.js", "data/levels.js", "data/pos.js"];
 
 self.addEventListener("install", e => {
