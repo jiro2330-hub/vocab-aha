@@ -685,6 +685,10 @@ body.v2 .eb-nav{background:rgba(243,242,239,.95)}
   .part .m{font-size:.5rem}
   .part .m small{display:none}
 }
+/* 양쪽 정렬: 문단·문장 끝 열 맞추기 */
+.reader p,.aha-text > span,.feel > span,.nuance,.ety,.ex .en,.ex .ko-tr,.endefs li,.pop-ex,.pop-ctx{text-align:justify;text-justify:inter-word}
+.reader[lang=en] p,.en[lang=en]{-webkit-hyphens:auto;hyphens:auto}
+.reader .ko,.reader p.kop{-webkit-hyphens:manual;hyphens:manual}
 </style>
 <script>try{if(/[?&]v2\b/.test(location.search)||localStorage.getItem("vocab.design")==="v2")document.documentElement.classList.add("v2pre")}catch(e){}</script>
 </head>

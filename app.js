@@ -464,7 +464,7 @@ function sensesHtml(e) {
           <ol class="ex">
             ${s.ex.map(([en, ko]) => `
               <li data-ctx="${esc(en)}" data-n="${n++}">
-                <div class="en">${tok(en, e.w)}</div>
+                <div class="en" lang="en">${tok(en, e.w)}</div>
                 <button class="icon-btn sm" data-say="${esc(en)}" title="문장 듣기">🔊</button>
                 <div class="ko-tr" data-act="peek">${esc(ko)}</div>
               </li>`).join("")}
@@ -647,7 +647,7 @@ function renderFlash() {
           ${d && d.scene ? sceneHtml(d.scene) : ""}
           ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, c.w)}</span></div>` : ""}
           ${ex ? `<div class="fc-ex" data-ctx="${esc(ex[0])}">
-              <div style="flex:1"><div class="en">${tok(ex[0], c.w)}</div><div class="ko-tr">${esc(ex[1] || "")}</div></div>
+              <div style="flex:1"><div class="en" lang="en">${tok(ex[0], c.w)}</div><div class="ko-tr">${esc(ex[1] || "")}</div></div>
               <button class="icon-btn sm" data-say="${esc(ex[0])}">🔊</button></div>` : ""}
         </div>` : `<p class="muted" style="margin-top:14px">카드를 누르면 뜻이 나와요</p>`}
     </div>
@@ -731,7 +731,7 @@ function renderQuiz() {
           ${e.detail && e.detail.scene ? sceneHtml(e.detail.scene) : ""}
           ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
           ${ex ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
-            <div style="flex:1"><div class="en">${tok(ex[0], e.w)}</div><div class="ko-tr">${esc(ex[1])}</div></div>
+            <div style="flex:1"><div class="en" lang="en">${tok(ex[0], e.w)}</div><div class="ko-tr">${esc(ex[1])}</div></div>
             <button class="icon-btn sm" data-say="${esc(ex[0])}">🔊</button></div>` : ""}
         </div>
         <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제 ▶</button></div>` : ""}
@@ -1570,7 +1570,7 @@ function renderReader() {
     ${ST.barHtml()}
     <div class="eb-pages fam-${fam[0]} ${spread ? "spread" : ""} ${hide ? "hideko" : ""} ${EB.pen ? "penmode" : ""}" id="reader">
       ${shown.map(n => { const [a, b] = EB.pages[n];
-        return `<article class="panel reader" data-pg="${n}" style="font-size:${EB_FONTS[fi]}rem;font-family:${fam[2].replace(/"/g, "'")}">
+        return `<article class="panel reader" lang="en" data-pg="${n}" style="font-size:${EB_FONTS[fi]}rem;font-family:${fam[2].replace(/"/g, "'")}">
           ${EB.paras.slice(a, b).map((p, k) => `<p data-p="${a + k}" class="${HANGUL.test(p) && !/[A-Za-z]{2,}/.test(p) ? "kop" : ""}">${sentHtml(p)}</p>`).join("")}
           <canvas class="ink"></canvas><div class="ink-note"></div>
           ${spread ? `<div class="pg-no">${n + 1}</div>` : ""}
