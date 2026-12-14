@@ -474,6 +474,10 @@ function sensesHtml(e) {
       ${d ? "" : `<p class="soon">💡 이 단어는 <b>간단판</b>이에요. '이럴 때 써요' 설명·아하 그림·어원·예문 5개 이상의 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
     </div>`;
 }
+function partMean(s) {
+  const i = s.indexOf("(");
+  return i > 0 ? `${esc(s.slice(0, i).trim())}<small>${esc(s.slice(i))}</small>` : esc(s);
+}
 function clampLong(root) {
   root.querySelectorAll(".aha-text > span, .sense-ko, .feel > span, .nuance, .ety").forEach(x => {
     if (x.nextElementSibling && x.nextElementSibling.classList.contains("more-txt")) return;
@@ -500,7 +504,7 @@ function renderDetail() {
       <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(e.w)}" target="_blank" rel="noopener">네이버 사전에서 바로 보기 ↗</a></p></div>`;
   if (d && d.parts) html += `<div class="sec">
       <h3>🧬 어원으로 쪼개 보기 <small>학습용 요약</small></h3>
-      <div class="parts">${d.parts.map((p, i) => `${i ? `<span class="plus">+</span>` : ""}<div class="part"><span class="p">${esc(p[0])}</span><span class="m">${esc(p[1])}</span></div>`).join("")}</div>
+      <div class="parts">${d.parts.map((p, i) => `${i ? `<span class="plus">+</span>` : ""}<div class="part"><span class="p">${esc(p[0])}</span><span class="m">${partMean(p[1])}</span></div>`).join("")}</div>
       <p class="ety" data-ctx="">${rich(d.ety)}</p></div>`;
   if (d && d.nuance) html += `<div class="sec">
       <h3>🎯 비슷한 말과 차이 · 주의점</h3>
