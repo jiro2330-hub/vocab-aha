@@ -474,6 +474,17 @@ function sensesHtml(e) {
       ${d ? "" : `<p class="soon">💡 이 단어는 <b>간단판</b>이에요. '이럴 때 써요' 설명·아하 그림·어원·예문 5개 이상의 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
     </div>`;
 }
+function clampLong(root) {
+  root.querySelectorAll(".aha-text > span, .sense-ko, .feel > span, .nuance, .ety").forEach(x => {
+    if (x.nextElementSibling && x.nextElementSibling.classList.contains("more-txt")) return;
+    x.classList.add("clamp");
+    if (x.scrollHeight > x.clientHeight + 4) {
+      const b = document.createElement("button");
+      b.className = "more-txt"; b.dataset.act = "more-txt"; b.textContent = "더 보기 ▾";
+      x.after(b);
+    } else x.classList.remove("clamp");
+  });
+}
 function renderDetail() {
   const el = $("#detail");
   const e = MAP.get(S.sel);
@@ -500,6 +511,7 @@ function renderDetail() {
       <div class="colls">${d.coll.map(c => `<span class="coll" data-ctx="${esc(c)}"><span>${tok(c, e.w)}</span><button class="icon-btn sm" data-say="${esc(c)}">🔊</button></span>`).join("")}</div></div>`;
   if (!d) html += `<div class="sec"><h3>🌐 영어 뜻풀이 <small>WordNet 영영사전</small></h3><div id="enDefs" class="endefs muted">불러오는 중…</div></div>`;
   el.innerHTML = html;
+  requestAnimationFrame(() => clampLong(el));
   if (!d) loadEn(e).then(defs => {
     if (S.sel !== e.w) return;
     const box = $("#enDefs"); if (!box) return;
@@ -1900,6 +1912,7 @@ document.addEventListener("click", ev => {
       else toast(`'${S.sel}' 이미 단어장에 있어요`);
       break;
     case "replay": { const c = $("#ahaCard"); c.querySelector(".scene").outerHTML = sceneHtml(e.detail.scene); break; }
+    case "more-txt": { const t = el.previousElementSibling; el.textContent = t.classList.toggle("clamp") ? "더 보기 ▾" : "접기 ▴"; break; }
     case "peek": el.classList.toggle("peek"); break;
     case "play-all": {
       const items = [...document.querySelectorAll("#exList li")];
