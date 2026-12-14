@@ -689,6 +689,12 @@ body.v2 .eb-nav{background:rgba(243,242,239,.95)}
 .reader p,.aha-text > span,.feel > span,.nuance,.ety,.ex .en,.ex .ko-tr,.endefs li,.pop-ex,.pop-ctx{text-align:justify;text-justify:inter-word}
 .reader[lang=en] p,.en[lang=en]{-webkit-hyphens:auto;hyphens:auto}
 .reader .ko,.reader p.kop{-webkit-hyphens:manual;hyphens:manual}
+/* 어원 조각 상세 풀이 */
+.parts-detail{list-style:none;margin:10px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px}
+.parts-detail li{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:.6875rem;line-height:1.6;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+.parts-detail b{flex:none;min-width:3.2em;font-size:.75rem;color:var(--accent)}
+.parts-detail em{font-style:normal;font-weight:700}
+@media (max-width:820px){ .parts-detail li{flex-direction:column;gap:2px;padding:8px 10px} }
 </style>
 <script>try{if(/[?&]v2\b/.test(location.search)||localStorage.getItem("vocab.design")==="v2")document.documentElement.classList.add("v2pre")}catch(e){}</script>
 </head>
