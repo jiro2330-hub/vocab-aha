@@ -110,7 +110,7 @@ async function loadEn(e) { const f = enChunk(e); if (f) { try { await loadScript
 // 첫 화면은 가벼운 색인(lite.js, 약 0.8MB)만 받고, 상세판 묶음(약 37MB)은 필요한 단어의 묶음만 받음 (2026-12-19)
 function applyLite() {
   const L = VOCAB.lite || {};
-  for (const w in L) { const e = ensureEntry(w); const x = L[w]; e.lite = { ko: x[0], pos: x[1], p: x[2], emo: [...(x[3] || "")][0] || "", n: x[4] }; if (!e.detail) e._s = null; }
+  for (const w in L) { const e = ensureEntry(w); const x = L[w]; e.lite = { ko: x[0], pos: x[1], p: x[2], emo: [...(x[3] || "")][0] || "", n: x[4], h: x[5] || 0 }; if (!e.detail) e._s = null; }
 }
 const detailFile = p => "data/detail-p" + String(p).padStart(2, "0") + ".js";
 function needDetail(list, again) {
@@ -385,7 +385,7 @@ document.addEventListener("click", e => {
 }, true);
 
 /* ===================== 상태 ===================== */
-const S = { tab: "study", cat: "all", tier: "all", lv: "all", q: "", sel: null, showKo: true, wbFilter: "all", sort: "abc", koOnly: false, shown: 100 };
+const S = { tab: "home", cat: "all", tier: "all", lv: "all", q: "", sel: null, showKo: true, wbFilter: "all", sort: "abc", koOnly: false, shown: 100 };
 let LIST = [];
 
 /* ===================== 학습: 목록 ===================== */
@@ -1856,7 +1856,7 @@ function setTab(tab) {
   S.tab = tab;
   document.body.dataset.tab = tab;
   TTS.stop();
-  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab || b.dataset.also === tab));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "view-" + tab));
   if (tab !== "study") closeDetail();
   if (tab === "flash") startFlash();
@@ -1864,6 +1864,7 @@ function setTab(tab) {
   if (tab === "wb") { clearArmed = false; renderWordbook(); }
   if (tab === "study") { renderList(false); renderDetail(); }
   if (tab === "ebook") ebInit();
+  if (tab === "home" && typeof Home !== "undefined") Home.render();
   window.scrollTo(0, 0);
 }
 
@@ -1874,7 +1875,7 @@ document.addEventListener("click", ev => {
   if (!ev.target.closest("#ebFamDD")) toggleEbFamMenu(false);
   if (POP && !ev.target.closest("#pop")) { closePop(); if (!ev.target.closest("[data-say]")) return; }
   const el = ev.target.closest("[data-say],[data-act],[data-cat],[data-tab],[data-choice],[data-wbf],[data-goto],[data-del],[data-book],[data-ebdel],.item");
-  if (!el) return;
+  if (!el || el === document.body) return;   // body의 data-tab(현재 탭 표시)에 걸려 아무 곳이나 눌러도 탭을 다시 그리던 문제 막음
   const d = el.dataset;
   if (d.say !== undefined) return TTS.speak(d.say);
   if (d.tab) return setTab(d.tab);
@@ -2095,7 +2096,7 @@ setSyncState("local");
 document.querySelectorAll(".wbCount").forEach(b => b.textContent = Object.keys(wb).length);
 renderChips();
 renderList();
-loadBoot().then(() => { renderChips(); renderList(); if (S.sel) renderDetail(); if (S.tab === "wb") renderWordbook(); });
+loadBoot().then(() => { if (S.tab === "home" && typeof Home !== "undefined") Home.render(); renderChips(); renderList(); if (S.sel) renderDetail(); if (S.tab === "wb") renderWordbook(); });
 Sync.init();
 
 /* v2 디자인 미리보기 전환 */
