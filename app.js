@@ -53,16 +53,35 @@ function applyKo() {
 }
 
 /* 뜻 정보 (상세판 > 간단판 > 없음) */
+// 원고 작성용 꼬리표(사실 중심·최핵심·뜻만·중립 등)는 화면에서 뺌 — 분야 표시(의학·종교 등)와 ⚠️는 남김
+const TAG_RE = /\s*(?:—\s*)?(?:최*핵심(?:\s*구별)?|사실\s*중심|뜻만|중립)(?=\s*(?:[—,]|$|최*핵심|사실|뜻만))\s*/g;
+function cleanKo(k) {
+  if (!k || !/[핵사뜻중]/.test(k)) return k;
+  return k.replace(/\(([^()]*)\)/g, (m, inner) => {
+    const t = inner.replace(TAG_RE, " ").replace(/\s*[—,]\s*(?=[—,]|$)/g, "").replace(/^\s*[—,]\s*/, "").replace(/\s{2,}/g, " ").trim();
+    return t ? `(${t})` : "";
+  }).replace(/\s{2,}/g, " ").replace(/^\s+|\s+$/g, "").replace(/^;\s*/, "");
+}
 function senses(e) {
   if (!e) return null;
   if (e._s) return e._s;
-  if (e.detail) e._s = e.detail.senses;
+  if (e.detail) e._s = e.detail.senses.map(x => ({ ...x, ko: cleanKo(x.ko) }));
   else if (e.ko) e._s = e.ko.s.map((x, i) => ({ pos: x[0], ko: x[1], main: i === 0, ex: x[2] ? [[x[2], x[3] || ""]] : [] }));
   else return null;
   return e._s;
 }
 const hasKo = e => !!(e && (e.detail || e.ko));
 function mainKo(e) { const s = senses(e); if (!s) return ""; return (s.find(x => x.main) || s[0]).ko; }
+// 목록·팝업용 짧은 뜻: 첫 ';' 앞까지, 긴 괄호 설명·⚠️ 주의문 빼고 40자 안쪽
+function shortKo(k) {
+  if (!k) return k;
+  let t = k.split(/;\s*/)[0];
+  while ((t.match(/\(/g) || []).length > (t.match(/\)/g) || []).length) t = t.slice(0, t.lastIndexOf("("));
+  for (let i = 0; i < 3; i++) t = t.replace(/\(([^()]*)\)/g, (m, inner) => inner.length > 14 || /\d{3}|⚠️|—/.test(inner) ? "" : m);
+  t = t.replace(/⚠️.*$/, "").replace(/\s{2,}/g, " ").replace(/[\s,·—]+$/, "").trim();
+  if (!t) t = k.replace(/\([^()]*\)/g, "").split(/;\s*/)[0].trim();
+  return t.length > 40 ? t.slice(0, 39) + "…" : t;
+}
 function allKo(e) { const s = senses(e); return s ? s.map(x => x.ko).join(" / ") : ""; }
 function exOf(e) { const s = senses(e); return s ? s.flatMap(x => x.ex) : []; }
 function catsOf(e) { return CATMAP[e.w] || []; }
@@ -302,7 +321,7 @@ function renderPop(anchor) {
     ${POP.raw.toLowerCase().replace(/’/g, "'") !== POP.w ? `<div class="pop-form">'${esc(POP.raw)}'${/['’]/.test(POP.raw) ? " (줄임말)" : ""}의 기본형</div>` : ""}
     ${f ? `<div class="pop-freq"><span class="stars">${starStr(f.stars)}</span> ${f.hot ? "🔥 " : ""}${f.label}${f.rank ? ` · ${f.rank.toLocaleString()}위` : ""}</div>` : ""}
     <div class="pop-body">
-      ${ss ? `<ol class="pop-senses">${ss.slice(0, 4).map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(s.ko)}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>
+      ${ss ? `<ol class="pop-senses">${ss.slice(0, 4).map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>
         ${ss.length > 4 ? `<div class="muted pop-more">외 ${ss.length - 4}개 뜻은 '자세히 보기'에서</div>` : ""}
         ${ss[0].ex[0] ? `<div class="pop-ex"><b>예문</b> ${esc(ss[0].ex[0][0])}<br><span class="muted">${esc(ss[0].ex[0][1])}</span></div>` : ""}`
       : `<div id="popEn" class="muted">${e ? "한국어 뜻은 준비 중이에요. 영어 뜻풀이 불러오는 중…" : "단어 목록(2만 개)에 없는 단어예요."}</div>`}
@@ -363,6 +382,7 @@ function filtered() {
   else if (S.sort === "lvDesc") list.sort((a, b) => lvOf(b) - lvOf(a) || (a.rank || 1e9) - (b.rank || 1e9));
   else list.sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9));
   if (q && !isKoQ) list.sort((a, b) => (b.w === q) - (a.w === q) || (b.w.startsWith(q)) - (a.w.startsWith(q)));
+  else if (!q) list.sort((a, b) => hasKo(b) - hasKo(a));   // 한국어 뜻이 있는 단어 먼저, '준비 중' 단어는 맨 뒤로(같은 순서 유지)
   return list;
 }
 function renderChips() {
@@ -377,8 +397,8 @@ function renderChips() {
   el.value = S.cat !== "all" ? "c:" + S.cat : "t:" + S.tier;
 }
 function itemHtml(e) {
-  const f = freqInfo(e), ko = mainKo(e), n = senses(e) ? senses(e).length : 0;
-  const emo = e.detail && e.detail.scene ? [...e.detail.scene[e.detail.scene.length - 1][0]][0] : "";
+  const f = freqInfo(e), ko = shortKo(mainKo(e)), n = senses(e) ? senses(e).length : 0;
+  const emo = e.detail && e.detail.scene ? [...(e.detail.scene.find(x => x[0] !== "🔁") || e.detail.scene[0])[0]][0] : "";
   return `<li class="item ${S.sel === e.w ? "on" : ""}" data-id="${esc(e.w)}" data-ctx="">
       <span class="emo">${emo || `<span class="rk">${e.rank ? e.rank.toLocaleString() : "-"}</span>`}</span>
       <span class="txt"><span class="hw">${esc(e.w)}${f.hot ? ` <span class="hot" title="주로 쓰는 단어">🔥</span>` : ""}${e.detail ? ` <span class="dbadge" title="상세판">상세</span>` : ""}</span>
@@ -433,7 +453,7 @@ function heroHtml(e) {
         <span class="muted">${f.rank ? `사용 빈도 ${f.rank.toLocaleString()}위 / 20,000` : "빈도 자료 없음"}</span>
       </div>
       ${ss.length ? `<ol class="sense-sum">
-        ${ss.map((s, i) => `<li data-act="jump" data-i="${i}"><span class="pos">${esc(s.pos)}</span> ${esc(s.ko)}${s.main ? ` <span class="main-badge">가장 많이 쓰는 뜻</span>` : ""}</li>`).join("")}
+        ${ss.map((s, i) => `<li data-act="jump" data-i="${i}"><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">가장 많이 쓰는 뜻</span>` : ""}</li>`).join("")}
       </ol>` : ""}
       <div style="margin-top:12px"><button class="btn primary sm" id="addHead" data-act="add-head">${wb[e.w] ? "✓ 단어장에 있음" : "★ 단어장에 담기"}</button></div>
     </div>`;
@@ -652,7 +672,7 @@ function renderFlash() {
       </div>
       ${FC.flip ? `
         <div class="fc-back">
-          ${ss ? `<ol class="sense-sum fc-sum">${ss.map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(s.ko)}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>`
+          ${ss ? `<ol class="sense-sum fc-sum">${ss.map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>`
             : `<p class="d-ko"><span class="muted">한국어 뜻 준비 중</span></p>`}
           ${d && d.scene ? sceneHtml(d.scene) : ""}
           ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, c.w)}</span></div>` : ""}
