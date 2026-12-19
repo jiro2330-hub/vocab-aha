@@ -1865,7 +1865,11 @@ document.addEventListener("click", ev => {
   if (d.book) return openBookById(d.book);
   const e = MAP.get(S.sel);
   switch (d.act) {
-    case "settings": $("#settings").classList.toggle("on"); break;
+    case "settings": $("#settings").classList.toggle("on"); if ($("#settings").classList.contains("on")) Backup.state(); break;
+    case "bkExport": Backup.exportFile(); break;
+    case "bkImport": $("#bkFile").click(); break;
+    case "bkApply": Backup.apply(); break;
+    case "bkBannerX": Backup.hideBanner(); break;
     case "pop-close": closePop(); break;
     case "eb-lib": EB.edit = false; TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
     case "eb-prev": ebGo(EB.page - 1); break;
@@ -2070,4 +2074,89 @@ Sync.init();
     document.body.classList.toggle("v2", cb.checked);
     try { localStorage.setItem("vocab.design", cb.checked ? "v2" : "v1"); } catch (e) {}
   });
+})();
+
+
+/* 학습 기록 지키기: 저장소 보존 요청 + 백업 내보내기/가져오기 + 아이폰 안내 (2026-12-19)
+   - 기록은 이 기기 브라우저 안(localStorage)에만 있음. 아이폰 사파리는 7일 동안 열지 않으면 지울 수 있음.
+   - 홈 화면에 추가한 앱(standalone)은 사파리와 저장 공간이 따로라, 옮길 때 이 백업 파일을 씀. */
+const Backup = (function () {
+  const KEY_LAST = "vocab.backup.last", KEY_BANNER = "vocab.backup.banner";
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  let pending = null, persisted = null;
+  const keys = () => Object.keys(localStorage).filter(k => k.startsWith("vocab.") && k !== "vocab.dev");
+  const daysAgo = t => t ? Math.floor((Date.now() - t) / 864e5) : null;
+  function count() {
+    const n = k => { try { return Object.keys(JSON.parse(localStorage.getItem(k)) || {}).length; } catch (e) { return 0; } };
+    return { wb: n("vocab.wordbook.v1"), srs: n("vocab.srs.v1"), known: n("vocab.known.v1") };
+  }
+  async function ask() {
+    try {
+      if (navigator.storage && navigator.storage.persisted) persisted = await navigator.storage.persisted();
+      if (!persisted && navigator.storage && navigator.storage.persist) persisted = await navigator.storage.persist();
+    } catch (e) {}
+    state();
+  }
+  function state() {
+    const el = $("#bkState"); if (!el) return;
+    const c = count(), d = daysAgo(Number(localStorage.getItem(KEY_LAST)) || 0);
+    const where = standalone ? "홈 화면 앱" : isIOS ? "사파리(홈 화면에 추가 안 함 — 7일 동안 안 열면 지워질 수 있어요)" : "브라우저";
+    el.innerHTML = `지금 기록: 단어장 ${c.wb} · 복습 ${c.srs} · 외운 단어 ${c.known}<br>저장 위치: ${where}` +
+      (persisted === true ? " · 보존 요청 허용됨" : "") +
+      `<br>마지막 내보내기: ${d === null ? "아직 없음" : d === 0 ? "오늘" : d + "일 전"}` +
+      (pending ? `<br><b>가져올 파일:</b> ${pending.keys}개 항목 (${pending.at.slice(0, 10)}) <button class="btn sm" data-act="bkApply">이 파일로 합치기</button>` : "");
+  }
+  async function exportFile() {
+    const data = {}; keys().forEach(k => data[k] = localStorage.getItem(k));
+    const blob = new Blob([JSON.stringify({ app: "vocab-aha", v: 1, at: new Date().toISOString(), data })], { type: "application/json" });
+    const d = new Date(), name = `영단어아하_기록_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
+    const file = new File([blob], name, { type: "application/json" });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); }
+      else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; ($("#settings") || document.body).appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+      localStorage.setItem(KEY_LAST, String(Date.now())); toast("기록 파일을 만들었어요. 파일 앱이나 메일에 보관해 두세요"); state(); hideBanner(true);
+    } catch (e) { if (e && e.name !== "AbortError") toast("내보내기에 실패했어요"); }
+  }
+  function readFile(f) {
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const j = JSON.parse(r.result);
+        if (j.app !== "vocab-aha" || !j.data) throw 0;
+        pending = { data: j.data, at: j.at || "", keys: Object.keys(j.data).length }; $("#settings").classList.add("on"); state();
+        toast("파일을 읽었어요. '이 파일로 합치기'를 누르세요");
+      } catch (e) { pending = null; toast("영단어 아하! 기록 파일이 아니에요"); state(); }
+    };
+    r.readAsText(f);
+  }
+  function apply() {
+    if (!pending) return;
+    // 객체로 된 기록(단어장·복습·외운 단어 등)은 합치고(같은 단어는 파일 쪽 값), 나머지는 파일 값으로 바꿈
+    for (const [k, raw] of Object.entries(pending.data)) {
+      if (!k.startsWith("vocab.") || k === "vocab.dev") continue;
+      let v = raw;
+      try {
+        const nv = JSON.parse(raw), cur = JSON.parse(localStorage.getItem(k));
+        if (nv && cur && typeof nv === "object" && typeof cur === "object" && !Array.isArray(nv) && !Array.isArray(cur)) v = JSON.stringify({ ...cur, ...nv });
+      } catch (e) {}
+      try { localStorage.setItem(k, v); } catch (e) {}
+    }
+    pending = null; toast("기록을 합쳤어요. 화면을 새로 불러와요"); setTimeout(() => location.reload(), 900);
+  }
+  function banner() {
+    const el = $("#bkBanner"); if (!el) return;
+    const hid = Number(localStorage.getItem(KEY_BANNER)) || 0;
+    if (Date.now() - hid < 7 * 864e5) return;
+    const c = count(), have = c.wb + c.srs + c.known;
+    let msg = "";
+    if (isIOS && !standalone) msg = `<div>📱 <b>아이폰 사파리는 7일 동안 열지 않으면 학습 기록을 지울 수 있어요.</b> 공유 버튼 → <b>홈 화면에 추가</b>로 앱처럼 쓰면 안전해요.` + (have ? ` 홈 화면 앱은 기록이 따로라서, 먼저 ⚙️ 설정에서 <b>기록 내보내기</b> 후 앱에서 <b>가져오기</b> 하세요.` : "") + `</div>`;
+    else if (have >= 20) { const d = daysAgo(Number(localStorage.getItem(KEY_LAST)) || 0); if (d === null || d >= 30) msg = `<div>💾 기록이 이 기기에만 저장돼 있어요. ⚙️ 설정에서 <b>기록 내보내기</b>로 한 번 보관해 두세요.</div>`; }
+    if (!msg) return;
+    el.innerHTML = msg + `<button class="x" data-act="bkBannerX" title="닫기">✕</button>`; el.hidden = false;
+  }
+  function hideBanner(quiet) { localStorage.setItem(KEY_BANNER, String(Date.now())); const el = $("#bkBanner"); if (el) el.hidden = true; }
+  document.addEventListener("change", ev => { if (ev.target && ev.target.id === "bkFile" && ev.target.files[0]) { readFile(ev.target.files[0]); ev.target.value = ""; } });
+  ask(); banner();
+  return { state, exportFile, apply, hideBanner };
 })();

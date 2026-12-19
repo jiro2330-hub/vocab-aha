@@ -50,6 +50,11 @@ nav.tabs{display:flex;gap:4px}
 .settings label{display:flex;flex-direction:column;gap:4px;color:var(--sub)}
 .settings label.row{flex-direction:row;align-items:center;gap:8px;color:var(--ink)}
 .settings select{width:100%}
+.bk-box{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fffdf8}
+.bk-btns{display:flex;gap:8px;flex-wrap:wrap}
+.bk-banner{display:flex;gap:10px;align-items:flex-start;margin:0 0 10px;padding:10px 12px;border-radius:12px;background:#fff4dc;border:1px solid #f3d38a;font-size:.75rem;line-height:1.5;color:#5a4410}
+.bk-banner b{color:#3d2e08}
+.bk-banner .x{margin-left:auto;background:none;border:0;font-size:1rem;color:#8a6d20;cursor:pointer;padding:0 2px}
 
 main{max-width:1240px;margin:0 auto;padding:20px}
 .tip{background:var(--sun-soft);border:1px dashed var(--sun);color:#7a5200;border-radius:12px;padding:8px 14px;font-size:.625rem;margin-bottom:16px}
@@ -716,6 +721,13 @@ body.v2 .eb-nav{background:rgba(243,242,239,.95)}
       <label>읽어주는 목소리 <select id="voiceSel"><option value="">기본 영어 음성</option></select></label>
       <label>읽기 속도 <span><input type="range" id="rate" min="0.5" max="1.4" step="0.1" style="width:180px;vertical-align:middle"> <b id="rateVal"></b></span></label>
       <label class="row"><input type="checkbox" id="clickSpeak"> 단어를 누르면 발음도 들려주기</label>
+      <div class="bk-box">
+        <b>💾 학습 기록 지키기</b>
+        <div class="muted" id="bkState" style="font-size:.5625rem"></div>
+        <div class="bk-btns"><button class="btn sm" data-act="bkExport">기록 내보내기</button><button class="btn sm" data-act="bkImport">기록 가져오기</button></div>
+        <input type="file" id="bkFile" accept=".json,application/json" hidden>
+        <div class="muted" style="font-size:.5625rem">단어장·복습 단계·외운 단어·E북 읽은 위치와 연속 기록이 파일 하나로 저장돼요. 내 기기에서 직접 연 책 파일은 들어가지 않아요.</div>
+      </div>
       <div class="muted" style="font-size:.5625rem" id="syncNote"></div>
       <a href="credits.html" target="_blank" rel="noopener" style="font-size:.5625rem;color:var(--sub)">📄 자료 출처·라이선스</a>
     </div>
@@ -726,6 +738,7 @@ body.v2 .eb-nav{background:rgba(243,242,239,.95)}
   <section class="view on" id="view-study">
     <div class="study">
       <div class="panel list-panel">
+        <div class="bk-banner" id="bkBanner" hidden></div>
         <div class="filters">
           <input type="search" id="q" class="q-big" placeholder="🔍 영어·한국어 뜻 검색">
           <div class="filter-row">
