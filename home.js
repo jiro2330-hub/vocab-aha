@@ -58,11 +58,11 @@ const Home = (function () {
   function levelLeft(levelK) { return levelPool(levelK).length; }
 
   /* ---------- 오늘 세트 ---------- */
-  function buildSet() {
+  function buildSet(newOverride) {
     const end = tomorrowStart();
     const due = Object.keys(srs).filter(w => srs[w].d < end && chunkOf(w)).sort((a, b) => srs[a].d - srs[b].d);
     const rev = due.slice(0, 20);
-    const nNew = due.length > 20 ? 0 : H.newN;
+    const nNew = due.length > 20 ? 0 : (newOverride != null ? newOverride : H.newN);
     const fresh = levelPool(H.level).slice(0, nNew).map(e => e.w);
     H.set = { day: today(), items: [...rev, ...fresh], kinds: Object.fromEntries([...rev.map(w => [w, "r"]), ...fresh.map(w => [w, "n"])]),
       done: {}, retry: [], retryDone: {}, ms: 0, overdue: Math.max(0, due.length - 20) };
@@ -85,19 +85,66 @@ const Home = (function () {
   /* ---------- 문제 만들기 ---------- */
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const koToks = q => new Set((q.replace(/\([^)]*\)/g, " ").match(/[가-힣]{2,}/g) || []).map(t => t.slice(0, 2)));
+  // 보기용 짧은 뜻(20자 이내) — _build/build_home.py의 qmean과 같은 규칙. 홈 조각이 아직 없는 단어는 lite의 짧은 뜻으로
+  function trim20(t) {
+    t = (t || "").replace(/\s*—.*$/, "").trim();
+    if (t.length > 20) t = t.replace(/\([^()]*\)/g, "").replace(/\s{2,}/g, " ").trim();
+    if (t.length > 20) { let acc = ""; for (const part of t.split(/,\s*/)) { const nx = acc ? acc + ", " + part : part; if (nx.length > 20) break; acc = nx; } t = acc || t.slice(0, 20); }
+    return t.replace(/^[\s,·]+|[\s,·]+$/g, "");
+  }
+  const qOf = x => { const o = VOCAB.home[x]; if (o) return o.q; const e = MAP.get(x); return e && e.lite ? trim20(e.lite.ko) : ""; };
+  const posOf = x => { const o = VOCAB.home[x]; if (o) return o.pos; const e = MAP.get(x); return e && e.lite ? e.lite.pos : ""; };
+  // 품사 묶음: 같은 품사가 모자라면 같은 묶음에서 — 기능어(한정사·조동사·접속사 등)끼리 섞어 명사 사이에 혼자 튀지 않게
+  const FAM = { 명사: "N", 동사: "V", 형용사: "A", 부사: "D" };
+  const famOf = p => FAM[posKey(p)] || "F";
+  const core = q => q.replace(/\([^)]*\)/g, "").split(/[,;]/)[0].trim();
+  const formOf = q => { const c = core(q); return /다$/.test(c) ? "다" : /^~|~$/.test(c) ? "~" : "x"; };   // '~하다'형·'~에서'형·그 밖
+  let POOL = null;   // 홈 문제에 쓸 수 있는 단어(토목·민감어 거른 홈 조각 단어) — lite에 조각 번호가 있는 것
   function candidates(w) {
-    const d = hd(w), e = MAP.get(w), r = (e && e.rank) || 5000, pk = posKey(d.pos);
+    if (!POOL) POOL = ENTRIES.filter(e => e.lite && e.lite.h).map(e => e.w);
+    const dq = qOf(w), dp = posOf(w), e = MAP.get(w), r = (e && e.rank) || 5000, pk = posKey(dp), fam = famOf(dp), form = formOf(dq);
+    const d = hd(w) || {};
     const syn = new Set((d.syn || []).map(s => s.toLowerCase()));
-    const mine = koToks(d.q);
-    return Object.keys(VOCAB.home).filter(x => {
+    const mine = koToks(dq);
+    const ok = x => {
       if (x === w || syn.has(x)) return false;
-      const o = VOCAB.home[x];
-      if (!o || posKey(o.pos) !== pk || o.q === d.q) return false;
-      if ((o.syn || []).includes(w)) return false;
-      for (const t of koToks(o.q)) if (mine.has(t)) return false;   // 뜻이 겹치는 보기 제외
+      const q = qOf(x); if (!q || q === dq) return false;
+      const o = VOCAB.home[x]; if (o && (o.syn || []).includes(w)) return false;
+      for (const t of koToks(q)) if (mine.has(t)) return false;   // 뜻이 겹치는 보기 제외
       return true;
-    }).map(x => ({ x, dr: Math.abs(((MAP.get(x) || {}).rank || 5000) - r) }))
-      .sort((a, b) => a.dr - b.dr).slice(0, 40).map(o => o.x);   // 빈도가 비슷한 단어 중에서
+    };
+    const near = list => list.map(x => ({ x, dr: Math.abs(((MAP.get(x) || {}).rank || 5000) - r) })).sort((a, b) => a.dr - b.dr).slice(0, 40).map(o => o.x);
+    // 1순위: 같은 품사 + 같은 뜻 모양  2순위: 같은 품사 묶음 + 같은 뜻 모양  3순위: 같은 품사 묶음
+    const tiers = [
+      x => posKey(posOf(x)) === pk && formOf(qOf(x)) === form,
+      x => famOf(posOf(x)) === fam && formOf(qOf(x)) === form,
+      x => famOf(posOf(x)) === fam];
+    let out = [];
+    for (const t of tiers) {
+      if (out.length >= 12) break;
+      out = out.concat(near(POOL.filter(x => !out.includes(x) && t(x) && ok(x))));
+    }
+    return out.slice(0, 40);
+  }
+  // 빈칸 오답 거르기: ① 빈칸 바로 뒤가 전치사면 그 전치사와 자주 붙는 단어는 '넣어도 말이 되는 오답'이라 뺌 (afraid of / proud of)
+  //                ② 빈칸 앞이 a / an 이면 첫소리가 같은 단어만 (안 그러면 an ___ 에서 모음 단어 하나만 남아 정답이 드러남)
+  const PCODE = { of: "o", to: "T", with: "w", about: "A", for: "f", in: "i", on: "n", at: "X", from: "F", by: "b", into: "I", than: "N", that: "H", as: "S" };
+  const vowel = x => /^[aeiou]/i.test(x);
+  function clozePool(w, sent, fallback) {
+    const m = sent.match(/([A-Za-z']+)?[^A-Za-z_]*_____[^A-Za-z]*([A-Za-z']+)?/) || [];
+    const prev = (m[1] || "").toLowerCase(), next = (m[2] || "").toLowerCase();
+    const code = PCODE[next];
+    const art = x => !(prev === "a" && vowel(x)) && !(prev === "an" && !vowel(x));
+    const ok = x => {
+      if (!art(x)) return false;
+      if (code) { const o = VOCAB.home[x]; if (!o || (o.pp || "").includes(code)) return false; }   // 붙는 전치사를 모르는 단어도 뺌
+      return true;
+    };
+    const cand = candidates(w);
+    const good = shuffle(cand.filter(ok)).slice(0, 3);
+    if (good.length >= 3) return good;
+    const more = shuffle(cand.filter(x => art(x) && !good.includes(x)));
+    return [...good, ...more, ...fallback.filter(x => !good.includes(x) && !more.includes(x))].slice(0, 3);
   }
   function pickType(w) {
     const b = box(w), d = hd(w);
@@ -108,21 +155,19 @@ const Home = (function () {
   }
   function makeQ(w, retry) {
     const d = hd(w), type = retry ? "mean" : pickType(w);
-    let cand = candidates(w);
-    if (cand.length < 3) cand = cand.concat(Object.keys(VOCAB.home).filter(x => x !== w && !cand.includes(x) && VOCAB.home[x].q !== d.q).slice(0, 40));
-    const pool = shuffle(cand).slice(0, 3);
+    const pool = shuffle(candidates(w).slice(0, 12)).slice(0, 3);
     const q = { w, type, retry: !!retry };
     if (type === "cloze") {
       const ex = d.ex[0];
       // 예전 아이폰(iOS 16.3 이하)은 뒤쪽 확인(?<!) 정규식을 몰라서 앞 글자를 따로 잡음
       const re = new RegExp("(^|[^A-Za-z])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z])", "i");
       q.sent = ex[0].replace(re, "$1_____"); q.sentKo = ex[1];
-      q.choices = shuffle([w, ...pool]); q.ans = q.choices.indexOf(w);
+      q.choices = shuffle([w, ...clozePool(w, q.sent, pool)]); q.ans = q.choices.indexOf(w);
     } else if (type === "type") {
       q.hint = w[0] + " " + "_ ".repeat(Math.max(0, w.length - 1)).trim();
     } else {
       const right = d.q;
-      q.choices = shuffle([right, ...pool.map(x => VOCAB.home[x].q)]); q.ans = q.choices.indexOf(right);
+      q.choices = shuffle([right, ...pool.map(qOf)]); q.ans = q.choices.indexOf(right);
     }
     return q;
   }
@@ -161,9 +206,17 @@ const Home = (function () {
   }
 
   function render() {
+    try { renderInner(); }
+    catch (err) {
+      const el = $("#view-home");
+      if (el) el.innerHTML = `<div class="panel empty">홈을 그리다 오류가 났어요.<br><small>${esc(String(err && err.message || err))}</small><br><button class="btn" onclick="location.reload()">다시 열기</button></div>`;
+    }
+  }
+  function renderInner() {
     const el = $("#view-home");
     if (!el) return;
     if (!VOCAB.lite) { el.innerHTML = `<div class="panel empty">단어 불러오는 중…</div>`; return; }
+    if (V.mode === "tut" || needTut()) return Tut.render();
     const s = ensureSet();
     if (s.items.some(w => !hd(w)) || s.retry.some(w => !hd(w))) { el.innerHTML = `<div class="panel empty">오늘의 단어 준비 중…</div>`; prepare().then(render); return; }
     if (V.mode === "q") return renderQ();
@@ -185,8 +238,8 @@ const Home = (function () {
     if (tw && hd(tw)) {
       if (!V.teaser || V.teaser.w !== tw) {
         // 보기를 오늘 세트에 저장 — 다시 열어도 같은 보기(새로 열어서 보기를 바꿔 보는 일 방지)
-        let tq = H.set.tz && H.set.tz.w === tw ? H.set.tz : null;
-        if (!tq) { tq = makeQ(tw); H.set.tz = tq; save(); }
+        let tq = H.set.tz && H.set.tz.w === tw && H.set.tz.v === 2 ? H.set.tz : null;   // v2: 보기 고르는 규칙 바꾼 뒤 새로 만듦
+        if (!tq) { tq = makeQ(tw); tq.v = 2; H.set.tz = tq; save(); }
         V.teaser = { w: tw, q: tq, picked: null };
       }
       const T = V.teaser, d = hd(tw), sc = d.sc;
@@ -199,7 +252,8 @@ const Home = (function () {
     }
     const yh = H.hist[dayKey(addDays(Date.now(), -1))];
     const yWrong = yh && yh.wrong ? yh.wrong.filter(w => s.items.includes(w) && !s.done[w]).slice(0, 2) : [];
-    const pers = yWrong.length ? `<p class="hd-pers">👀 어제 헷갈린 <b class="en-font">${yWrong.map(esc).join(" · ")}</b> 다시 볼까요?</p>` : "";
+    const tutLine = H.tut === "migrated" && !H.tutLineX ? `<p class="hd-pers hd-tutline"><button class="linkbtn" data-h="t-again">✨ 새 홈 둘러보기</button><button class="linkbtn" data-h="t-linex" aria-label="닫기">✕</button></p>` : "";
+    const pers = tutLine + (yWrong.length ? `<p class="hd-pers">👀 어제 헷갈린 <b class="en-font">${yWrong.map(esc).join(" · ")}</b> 다시 볼까요?</p>` : "");
     const ebc = ebCard();
     const lvl = LEVELS.find(x => x.k === H.level) || LEVELS[1];
     const lvLeft = levelLeft(H.level);
@@ -211,7 +265,7 @@ const Home = (function () {
     else if (doneN > 0) btn = `<button class="hd-start" data-h="start">▶ 이어서 하기 · ${left}개 남음</button>`;
     else btn = `<button class="hd-start" data-h="start">▶ 시작하기 · ${total}개 · 약 ${estMin(total)}분</button>`;
     return `<div class="hd">
-      <div class="hd-top"><b>오늘의 학습</b><span class="hd-streak" aria-label="${st}일 연속 학습">🔥 ${st}일</span></div>
+      <div class="hd-top"><b>오늘의 학습</b><span>${H.plan ? `<small class="hd-plan-t">⏰ ${fmtT(H.plan)}</small> ` : ""}<span class="hd-streak" aria-label="${st}일 연속 학습">🔥 ${st}일</span></span></div>
       ${teaser}
       <div class="hd-prog"><div class="hd-dots">${dots}</div><span>${doneN} / ${total}</span></div>
       <p class="hd-legend"><i class="hd-dot rev"></i>복습 ${s.items.filter(w => s.kinds[w] === "r").length} <i class="hd-dot new"></i>새 단어 ${s.items.filter(w => s.kinds[w] === "n").length} <i class="hd-dot ok"></i>끝${s.overdue ? ` · 밀린 복습 ${s.overdue}개는 내일 이어서` : ""}</p>
@@ -226,6 +280,7 @@ const Home = (function () {
       <details class="hd-card hd-set"><summary>⚙️ 학습 설정 · ${esc(lvl.t)} · 새 단어 ${H.newN}개</summary>
         <div class="hd-opt"><span>수준</span>${LEVELS.map(L => `<button class="chip ${H.level === L.k ? "on" : ""}" data-h="lv" data-v="${L.k}">${L.t}</button>`).join("")}</div>
         <div class="hd-opt"><span>하루 새 단어</span>${NEW_OPTS.map(n => `<button class="chip ${H.newN === n ? "on" : ""}" data-h="nn" data-v="${n}">${n}개</button>`).join("")}</div>
+        <div class="hd-opt"><span>⏰ 매일 공부 시간 알림</span></div>${planHtml(true)}
         <p class="hd-note">바꾼 설정은 내일 세트부터 적용돼요.${doneN === 0 ? ` <button class="linkbtn" data-h="rebuild">오늘 세트에 바로 적용</button>` : ""}</p>
       </details>
       ${nextLv}
@@ -241,6 +296,30 @@ const Home = (function () {
       const pct = p.total ? Math.round((p.page + 1) / p.total * 100) : 0;
       return `<button class="hd-card hd-eb" data-h="eb" data-v="${esc(id)}"><span aria-hidden="true">📚</span><span><small>이어 읽기</small><br><b>${esc(meta.title)}</b></span><span class="hd-pct">${pct}%</span></button>`;
     } catch (e) { return ""; }
+  }
+
+  /* ---------- 공부 시간 정하기(실행 의도) + 캘린더 알림 ---------- */
+  const PLAN_T = ["0700", "0730", "0800", "1230", "1800", "1900", "2000", "2100", "2130"];
+  const fmtT = t => `${+t.slice(0, 2) < 12 ? "오전" : "오후"} ${((+t.slice(0, 2) + 11) % 12) + 1}:${t.slice(2)}`;
+  function planHtml(inSettings) {
+    const sel = H.plan;
+    return `<div class="hd-plan">
+      ${inSettings ? "" : `<b>⏰ 매일 언제 할까요?</b><p class="hd-note">시간을 정해 두면 잊지 않고 하기 쉬워요. 밤 10시 이후는 잠을 방해할 수 있어 넣지 않았어요.</p>`}
+      <div class="hd-opt">${PLAN_T.map(t => `<button class="chip ${sel === t ? "on" : ""}" data-h="plan" data-v="${t}">${fmtT(t)}</button>`).join("")}</div>
+      ${sel ? `<p class="hd-note">매일 <b>${fmtT(sel)}</b>에 하기로 했어요. <a class="btn sm" href="data/ics/aha-${sel}.ics" target="_blank" rel="noopener">📅 캘린더에 매일 알림 넣기</a></p>
+        <p class="hd-note">아이폰: 열리면 <b>추가</b>를 누르세요. 알림을 끄려면 캘린더에서 그 일정을 지우면 돼요.</p>` : ""}
+      ${inSettings ? (sel ? `<button class="linkbtn" data-h="plan" data-v="">시간 정하지 않기</button>` : "") : `<button class="linkbtn" data-h="t-ask" data-v="plan">${sel ? "닫기" : "나중에"}</button>`}
+    </div>`;
+  }
+  // 완료 화면 요청(한 번에 하나): 두 번째 완료 → 공부 시간 / 30단어 또는 7일 → 백업
+  function doneAsk() {
+    const fins = Object.values(H.hist).filter(h => h.fin).length;
+    if (V.planOpen || (fins >= 2 && !H.plan && !asked("plan") && !(H.ask && H.ask.planDone))) { V.planOpen = true; return `<section class="hd-card tu-ask">${planHtml(false)}</section>`; }
+    let lastBk = 0; try { lastBk = +localStorage.getItem("vocab.backup.last") || 0; } catch (e) {}
+    if ((Object.keys(srs).length >= 30 || fins >= 7) && !lastBk && !asked("backup")) return `<section class="hd-card tu-ask"><b>💾 기록을 파일로 한 번 저장해 둘까요?</b>
+      <p class="hd-note">폰을 바꾸거나 사파리 기록을 지워도, 이 파일로 단어장·복습 단계를 그대로 되살릴 수 있어요.</p>
+      <div class="hq-acts"><button class="btn" data-act="bkExport">기록 내보내기</button><button class="btn ghost" data-h="t-ask" data-v="backup">나중에</button></div></section>`;
+    return "";
   }
 
   /* ---------- 문제 화면 ---------- */
@@ -351,15 +430,184 @@ const Home = (function () {
       ${cmp ? `<p>${cmp}</p>` : ""}
       <p class="hd-note">다음 복습: 내일 ${dt}개</p>
       ${h.wrong && h.wrong.length ? `<p class="hd-pers">내일 다시 볼 단어: <span class="en-font">${h.wrong.slice(0, 6).map(esc).join(" · ")}</span></p>` : ""}
+      ${doneAsk()}
       <div class="hd-start-wrap"><button class="hd-start" data-h="home">홈으로</button></div>
     </div>`;
   }
+
+
+  /* ===================== 첫 실행 튜토리얼 (O1~O4) =====================
+     O1 아하 맛보기 → O2 수준 고르기 → O3 미니 라운드 3문제(설명 없이 해 보며 배움) → O4 첫 성공 + 요청 1개
+     - 오른쪽 위 '기록 가져오기 · 건너뛰기'는 항상 보임
+     - 이미 기록이 있는 사용자는 튜토리얼 없이 "기록 N단어 그대로 옮겼어요" 안내만
+     - 요청(홈 화면에 추가 / 기록 가져오기)은 한 번에 하나, '나중에' 누르면 7일 동안 안 물음 */
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = () => !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
+  const hasRecords = () => Object.keys(srs).length > 0 || Object.keys(wb).length > 0 || Object.keys(H.hist).length > 0;
+  function needTut() {
+    if (H.tut) return false;
+    if (hasRecords()) {     // 기존 사용자: 튜토리얼 대신 안내만
+      H.tut = "migrated"; save();
+      const n = new Set([...Object.keys(srs), ...Object.keys(wb)]).size;
+      setTimeout(() => toast(`기록 ${n}단어 그대로 옮겼어요`, "새 홈 둘러보기", () => Tut.start()), 600);
+      return false;
+    }
+    return true;
+  }
+  const asked = k => H.ask && H.ask[k] && Date.now() - H.ask[k] < 7 * DAY;
+  const Tut = (function () {
+    const T = { step: "o1", easy: null, hard: null, i: 0, q: null, result: null, picked: null, cards: [], loading: false, replay: false };
+    function pickWords() {
+      if (T.easy && T.hard) return Promise.resolve();
+      const L = levelOrder();
+      const easyC = L.filter(e => e.lite.h && lvOf(e) === 1).slice(0, 60).map(e => e.w);
+      const hardC = L.filter(e => e.lite.h && lvOf(e) === 4 && (e.rank || 0) > 5000).slice(0, 40).map(e => e.w);
+      return needHome([...easyC, ...hardC]).then(() => {
+        const good = w => { const d = hd(w); return d && d.aha && d.sc && d.q; };
+        T.easy = (["run", "light", "sweet", "kind", "fast"].find(w => good(w) && hd(w).cz) || easyC.find(w => good(w) && hd(w).cz) || easyC.find(good));
+        T.hard = hardC.find(good) || hardC[0];
+      });
+    }
+    function levelOrder() { return ENTRIES.filter(e => e.lite && e.lite.h).sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9)); }
+    function start(replay) { V.mode = "tut"; T.step = "o1"; T.i = 0; T.cards = []; T.replay = !!replay; if (S.tab !== "home") setTab("home"); else render(); }
+    function finishTut(how) { H.tut = how; save(); V.mode = "home"; render(); window.scrollTo(0, 0); }
+    const top = () => `<div class="tu-top"><span class="tu-dots" aria-label="${["o1", "o2", "o3", "o4"].indexOf(T.step) + 1} / 4단계">${["o1", "o2", "o3", "o4"].map(k => `<i class="${k === T.step ? "on" : ""}"></i>`).join("")}</span>
+      ${T.step === "o4" ? "" : `<span class="tu-skip"><button class="tu-link" data-h="t-import">기록 가져오기</button> · <button class="tu-link" data-h="t-skip">건너뛰기</button></span>`}</div>`;
+    function render() {
+      const el = $("#view-home");
+      if (!T.easy) { el.innerHTML = `<div class="panel empty">준비 중…</div>`; if (!T.loading) { T.loading = true; pickWords().then(() => { T.loading = false; render(); }); } return; }
+      if (T.step === "o1") el.innerHTML = o1();
+      else if (T.step === "o2") el.innerHTML = o2();
+      else if (T.step === "o3") el.innerHTML = o3();
+      else el.innerHTML = o4();
+    }
+    function o1() {
+      const d = hd(T.easy);
+      return `<div class="tu">${top()}
+        <h2 class="tu-h">단어마다 '아하 그림'이 있어요</h2>
+        <p class="tu-sub">뜻을 외우기 전에, 왜 그런 뜻인지 먼저 알면 오래 가요.</p>
+        <button class="hd-card tu-card" data-say="${esc(T.easy)}" aria-label="${esc(T.easy)} 발음 듣기">
+          <span class="tu-em" aria-hidden="true">${esc(em1(d.sc[0]))}</span>
+          <b class="en-font tu-word">${esc(T.easy)} <span class="tu-spk" aria-hidden="true">🔊</span></b>
+          <span class="tu-mean">${esc(d.pos)} · ${esc(d.q)}</span>
+          <span class="tu-aha" data-ctx=""><b>💡 아하!</b> ${rich(d.aha, T.easy)}</span>
+          <small class="tu-tap">카드를 누르면 발음이 나와요</small>
+        </button>
+        <div class="hd-start-wrap"><button class="hd-start" data-h="t-next">다음</button></div></div>`;
+    }
+    function o2() {
+      const opts = [["elem", "초등", "기초 생활 단어"], ["mid", "중등", "학교 기본 단어"], ["high", "고등", "수능·독해 단어"], ["toeic", "토익 핵심", "직장·시험 단어"], ["talk", "회화", "말할 때 자주 쓰는 단어"], ["mid", "잘 모르겠어요", "중등부터 시작해요"]];
+      return `<div class="tu">${top()}
+        <h2 class="tu-h">어디서부터 시작할까요?</h2>
+        <p class="tu-sub">나중에 홈의 학습 설정에서 언제든 바꿀 수 있어요.</p>
+        <div class="tu-lv">${opts.map(([k, t, sub]) => `<button data-h="t-lv" data-v="${k}"><b>${t}</b><small>${sub}</small></button>`).join("")}</div></div>`;
+    }
+    function o3q() {
+      // ① 방금 본 단어 뜻 고르기 ② 어려운 단어(모르면 '몰라요') ③ ① 단어 빈칸형
+      if (T.q && T.q.k === T.i) return T.q;
+      const w = T.i === 1 ? T.hard : T.easy;
+      let q;
+      if (T.i === 2 && hd(T.easy).cz) { const save0 = srs[T.easy]; srs[T.easy] = { b: 2, d: 0 }; q = makeQ(T.easy); if (save0) srs[T.easy] = save0; else delete srs[T.easy]; q.type = "cloze"; }
+      else { q = makeQ(w, true); q.type = "mean"; }
+      q.k = T.i; T.q = q; T.result = null; T.picked = null; return q;
+    }
+    function o3() {
+      const q = o3q(), d = hd(q.w);
+      const tips = [
+        "", "처음 보는 단어 같으면 '몰라요'를 눌러도 괜찮아요. 모르면 바로 배워요.",
+        ""];
+      const head = q.type === "cloze"
+        ? `<div class="hq-up">🆙 한 단계 올라가면 문제가 바뀌어요 — 이번엔 문장 속 빈칸!</div><div class="hq-prompt"><div class="hq-sent en-font">${esc(q.sent)}</div><div class="hq-sent-ko">${T.result ? esc(q.sentKo) : "빈칸에 들어갈 단어는?"}</div></div>`
+        : `<div class="hq-prompt"><div class="hq-word en-font">${esc(q.w)} <button class="hd-say" data-say="${esc(q.w)}" aria-label="발음 듣기">🔊</button></div><small>${esc(d.pos)}</small></div>`;
+      const choices = `<div class="hd-choices big ${q.type === "cloze" ? "en-font" : ""}">${q.choices.map((c, i) => {
+        const cls = T.result ? (i === q.ans ? "right" : i === T.picked ? "wrong" : "") : "";
+        return `<button data-h="t-pick" data-i="${i}" ${T.result ? "disabled" : ""} class="${cls}">${esc(c)}</button>`; }).join("")}</div>`;
+      let fb = "";
+      if (T.result) {
+        const ok = T.result === "ok";
+        let acts;
+        if (T.i === 0 && ok) acts = `<p class="tu-tip">💡 확실히 알았으면 <b>확실했어요</b>, 감으로 맞혔으면 <b>찍었어요</b>. 찍은 단어는 내일 한 번 더 나와요.</p>
+          <div class="hq-acts"><button class="btn" data-h="t-conf" data-v="2">✓ 확실했어요</button><button class="btn ghost" data-h="t-conf" data-v="1">🎲 찍었어요</button></div>`;
+        else acts = `<div class="hq-acts"><button class="btn" data-h="t-conf" data-v="${ok ? 2 : 0}">다음 ▶</button></div>`;
+        fb = `<div class="hq-fb ${ok ? "ok" : "no"}" role="status">
+          <div class="hq-verdict">${ok ? "⭕ 맞았어요" : T.result === "idk" ? "🌱 지금 알면 돼요" : "❌ 아쉬워요"}</div>
+          <div class="hq-ans"><span class="hd-em" aria-hidden="true">${esc(em1(d.sc && d.sc[0]))}</span><b class="en-font">${esc(q.w)}</b> <button class="hd-say" data-say="${esc(q.w)}" aria-label="발음 듣기">🔊</button> <span>${esc(d.q)}</span></div>
+          ${d.aha && !(T.i === 0 || T.i === 2) ? `<div class="hq-aha" data-ctx=""><b>💡 아하!</b> ${rich(d.aha, q.w)}</div>` : ""}
+          ${acts}</div>`;
+      }
+      return `<div class="tu hq">${top()}
+        <div class="hq-top"><span>연습 ${T.i + 1} / 3</span><span>${q.type === "cloze" ? "빈칸 채우기" : "뜻 고르기"}</span></div>
+        <div class="hq-bar"><i style="width:${Math.round((T.i + (T.result ? 1 : 0)) / 3 * 100)}%"></i></div>
+        ${head}${choices}
+        ${T.result ? "" : `${tips[T.i] ? `<p class="tu-tip">${tips[T.i]}</p>` : ""}<button class="hq-idk" data-h="t-idk">🤔 몰라요</button>`}
+        ${fb}</div>`;
+    }
+    function o4() {
+      const s = H.set ? H.set : null;
+      const left = s ? s.items.filter(w => !s.done[w]).length : 0;
+      let ask = "";
+      if (isIOS && !standalone() && !asked("a2hs")) ask = `<section class="hd-card tu-ask"><b>📲 홈 화면에 추가해 두면 앱처럼 써요</b>
+        <ol><li>아래쪽 공유 버튼 <span aria-hidden="true">⬆️</span>을 누르고</li><li><b>홈 화면에 추가</b>를 고르세요</li></ol>
+        <p class="tu-tip">사파리와 홈 화면 앱은 기록을 따로 저장해요. 지금은 기록이 거의 없어서 옮기기 쉬워요 — 설정 ⚙️ → 기록 내보내기 → 앱에서 기록 가져오기.</p>
+        <div class="hq-acts"><button class="btn ghost" data-h="t-ask" data-v="a2hs">나중에</button></div></section>`;
+      else if (standalone() && !asked("import")) ask = `<section class="hd-card tu-ask"><b>📥 사파리나 다른 기기에서 쓰던 기록이 있나요?</b>
+        <p class="tu-tip">기록 파일(설정 ⚙️ → 기록 내보내기로 만든 파일)을 가져오면 단어장·복습 단계가 그대로 이어져요.</p>
+        <div class="hq-acts"><button class="btn" data-h="t-import">기록 가져오기</button><button class="btn ghost" data-h="t-ask" data-v="import">처음이에요</button></div></section>`;
+      return `<div class="tu hd-done">${top()}
+        <div class="hd-big">🎉</div>
+        <h2>첫 아하 카드 ${T.cards.length}장!</h2>
+        <p class="en-font tu-cards">${T.cards.map(esc).join(" · ")}</p>
+        <p>${left ? `오늘 남은 단어 ${left}개 · 약 ${estMin(left)}분` : "오늘 분량을 다 했어요"}</p>
+        ${ask}
+        <div class="hd-start-wrap">${left ? `<button class="hd-start" data-h="t-go">▶ 이어서 오늘 학습</button>` : ""}<button class="linkbtn tu-home" data-h="t-home">홈으로</button></div></div>`;
+    }
+    function answer(kind, picked) {
+      if (T.result) return;
+      T.result = kind; T.picked = picked; render();
+    }
+    function conf(v) {
+      const q = T.q;
+      if (T.i < 2 && !T.replay) rate(q.w, T.result === "ok" ? v : 0);      // ③(같은 단어 빈칸)은 연습만
+      if (T.i < 2 && !T.cards.includes(q.w)) T.cards.push(q.w);
+      T.i++; T.q = null;
+      if (T.i >= 3) {
+        // 미니 라운드 단어는 오늘 세트에서 차감: 새 단어 수를 그만큼 줄여 세트를 다시 만듦
+        if (!H.set || !Object.keys(H.set.done || {}).length) buildSet(Math.max(0, H.newN - T.cards.length));
+        H.tut = "done"; save();
+        T.step = "o4";
+        prepare().then(render);
+        return;
+      }
+      render();
+    }
+    function click(a, el) {
+      const v = el.dataset.v;
+      if (a === "t-next") { T.step = "o2"; render(); }
+      else if (a === "t-lv") { H.level = v; save(); T.step = "o3"; T.i = 0; T.q = null; render(); }
+      else if (a === "t-pick") { const i = +el.dataset.i; answer(i === T.q.ans ? "ok" : "no", i); }
+      else if (a === "t-idk") answer("idk", null);
+      else if (a === "t-conf") conf(+v);
+      else if (a === "t-skip") finishTut("skip");
+      else if (a === "t-import") { H.tut = H.tut || "skip"; save(); $("#bkFile").click(); }
+      else if (a === "t-ask") { H.ask = H.ask || {}; H.ask[v] = Date.now(); save(); render(); }
+      else if (a === "t-go") { V.mode = "q"; nextQ(); }
+      else if (a === "t-home") { V.mode = "home"; Home.render(); window.scrollTo(0, 0); }
+      else return false;
+      return true;
+    }
+    return { render, start, click };
+  })();
 
   /* ---------- 이벤트 ---------- */
   document.addEventListener("click", ev => {
     const el = ev.target.closest("[data-h]");
     if (!el || !el.closest("#view-home")) return;
     const a = el.dataset.h, v = el.dataset.v;
+    if (a === "plan") { H.plan = v || null; H.ask = H.ask || {}; if (v) H.ask.planDone = Date.now(); save(); render(); return; }
+    if (a === "t-ask" && V.mode !== "tut") { H.ask = H.ask || {}; H.ask[v] = Date.now(); if (v === "plan") V.planOpen = false; save(); render(); return; }
+    if (a.startsWith("t-") && a !== "t-again" && a !== "t-linex") { Tut.click(a, el); return; }
+    if (a === "t-again") { Tut.start(true); return; }
+    if (a === "t-linex") { H.tutLineX = 1; save(); render(); return; }
     if (a === "start") { V.mode = "q"; nextQ(); }
     else if (a === "tz") {
       const T = V.teaser; if (!T || T.picked !== null) return;
@@ -372,7 +620,7 @@ const Home = (function () {
     else if (a === "conf") conf(+v);
     else if (a === "next") nextQ();
     else if (a === "quit") { V.mode = "home"; render(); }
-    else if (a === "home" || a === "summary") { V.mode = a === "summary" ? "done" : "home"; render(); }
+    else if (a === "home" || a === "summary") { V.planOpen = false; V.mode = a === "summary" ? "done" : "home"; render(); }
     else if (a === "detail") { const w = V.q.w; setTab("study"); select(w); }
     else if (a === "eb") { setTab("ebook"); setTimeout(() => openBookById(v), 50); }
     else if (a === "lv") { H.level = v; save(); render(); }
@@ -398,5 +646,12 @@ const Home = (function () {
     } else render();
   }, 2500));
 
-  return { render, prepare, state: () => H, dayKey, today };
+  // 밀어서 뒤로: 문제 풀기·완료 화면 → 홈 (진행은 저장돼 있어 '이어서 하기'로 돌아옴)
+  function back() { if (V.mode === "tut") { V.mode = "home"; if (!H.tut) { H.tut = "skip"; save(); } render(); return true; }
+    if (V.mode === "q" || V.mode === "done") { V.mode = "home"; render(); window.scrollTo(0, 0); return true; } return false; }
+
+  // 연습 탭 퀴즈도 같은 오답 규칙을 씀
+  const distract = (w, n) => { const r = qOf(w); return shuffle(candidates(w).slice(0, 12)).map(qOf).filter(q => q && q !== r).slice(0, n); };
+
+  return { render, prepare, back, tutorial: () => Tut.start(true), distract, qOf, state: () => H, dayKey, today };
 })();

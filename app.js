@@ -733,7 +733,8 @@ function fcRate(r) {
 const QZ = { src: "filter", qs: [], i: 0, score: 0, picked: null, wrong: [], autoAdd: true, book: null };
 function startQuiz() {
   if (QZ.src === "ctx") { QZ.qs = ST.ctxQs(QZ.book); QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = []; renderQuiz(); return; }
-  const pool = (QZ.src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean).filter(e => lvOk(e, S.lv)) : filtered()).filter(hasKo);
+  // 단어장이 아니면 정리된 단어(토목·민감어 거른 홈 단어)에서만 출제
+  const pool = (QZ.src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean).filter(e => lvOk(e, S.lv)) : filtered().filter(e => e.lite && e.lite.h)).filter(hasKo);
   const others = ENTRIES.filter(hasKo);
   const pick = shuffle([...pool]).slice(0, 10);
   if (needDetail(pick, () => buildQuiz(pick, others))) { $("#view-quiz").innerHTML = `<div class="panel empty">문제 준비 중…</div>`; return; }
@@ -741,9 +742,11 @@ function startQuiz() {
 }
 function buildQuiz(pick, others) {
   QZ.qs = pick.map(e => {
-    const sk = x => shortKo(mainKo(x));   // 정답·오답 모두 같은 짧은 뜻 — 길이로 정답이 드러나지 않게
+    // 오답은 홈과 같은 규칙(같은 품사·뜻 모양·비슷한 빈도, 민감어 제외), 정답·오답 모두 20자 이내 같은 짧은 뜻
+    const H2 = typeof Home !== "undefined" && Home.distract;
+    const sk = x => H2 ? Home.qOf(x.w) : shortKo(mainKo(x));
     const right = sk(e);
-    const wrongs = shuffle(others.filter(x => x.w !== e.w && sk(x) !== right)).slice(0, 3).map(sk);
+    const wrongs = H2 ? Home.distract(e.w, 3) : shuffle(others.filter(x => x.w !== e.w && sk(x) !== right)).slice(0, 3).map(sk);
     const choices = shuffle([right, ...wrongs]);
     const exs = exOf(e);
     return { e, choices, ans: choices.indexOf(right), ex: exs[Math.floor(Math.random() * exs.length)] };
@@ -1852,7 +1855,9 @@ const EBSync = {
 };
 
 /* ===================== 탭 ===================== */
-function setTab(tab) {
+const TAB_HIST = [];   // 밀어서 뒤로 가기용 — 지나온 탭
+function setTab(tab, fromBack) {
+  if (!fromBack && S.tab && S.tab !== tab) { TAB_HIST.push(S.tab); if (TAB_HIST.length > 20) TAB_HIST.shift(); }
   S.tab = tab;
   document.body.dataset.tab = tab;
   TTS.stop();
@@ -2194,3 +2199,61 @@ const Backup = (function () {
   ask(); banner();
   return { state, exportFile, apply, hideBanner };
 })();
+
+/* ===== 화면을 왼쪽에서 오른쪽으로 밀면 이전 화면 (2026-12-20) =====
+   순서: 단어 풀이 창 → 설정 → 홈 문제 풀기 → E북 읽기 → 단어 상세(폰) → 지나온 탭 → 홈
+   E북 읽는 중에는 펜·손가락 필기와 겹치지 않게 화면 왼쪽 끝(28px 안)에서 시작할 때만 */
+function goBack() {
+  if (POP) { closePop(); return true; }
+  if ($("#settings").classList.contains("on")) { $("#settings").classList.remove("on"); return true; }
+  if (S.tab === "home" && typeof Home !== "undefined" && Home.back()) return true;
+  if (S.tab === "ebook" && EB.mode === "read") { EB.edit = false; TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); return true; }
+  if (document.body.classList.contains("m-detail")) { closeDetail(); return true; }
+  while (TAB_HIST.length) { const t = TAB_HIST.pop(); if (t !== S.tab) { setTab(t, true); return true; } }
+  if (S.tab !== "home") { setTab("home", true); return true; }
+  return false;
+}
+(function () {
+  let g = null;
+  const hint = document.createElement("div");
+  hint.className = "swipe-back"; hint.setAttribute("aria-hidden", "true"); hint.textContent = "‹";
+  document.body.appendChild(hint);
+  const blocked = el => el && el.closest && el.closest("input,textarea,select,canvas,.ink,[contenteditable],.chips,.cat-chips,.hscroll,#cropBox,.eb-page,.pen-on");
+  function scrollsX(el) {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollWidth > n.clientWidth + 4) { const o = getComputedStyle(n).overflowX; if (o === "auto" || o === "scroll") return true; }
+    }
+    return false;
+  }
+  document.addEventListener("touchstart", ev => {
+    g = null;
+    if (ev.touches.length !== 1 || (typeof PEN !== "undefined" && PEN.s)) return;
+    const t = ev.touches[0], edge = t.clientX < 28;
+    const reading = S.tab === "ebook" && EB.mode === "read";
+    if (!edge && (reading || blocked(ev.target) || scrollsX(ev.target))) return;
+    g = { x: t.clientX, y: t.clientY, t: Date.now(), on: false };
+  }, { passive: true });
+  document.addEventListener("touchmove", ev => {
+    if (!g) return;
+    const t = ev.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.on) {
+      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { g = null; return; }   // 세로 스크롤이면 취소
+      if (dx > 18 && dx > Math.abs(dy) * 1.5) g.on = true; else return;
+    }
+    hint.style.opacity = Math.min(1, dx / 90);
+    hint.style.transform = `translate(${Math.min(dx, 90) - 44}px, -50%)`;
+    hint.classList.toggle("ready", dx > 80);
+  }, { passive: true });
+  function end(ev) {
+    if (!g) return;
+    const t = ev.changedTouches && ev.changedTouches[0], dx = t ? t.clientX - g.x : 0, dy = t ? t.clientY - g.y : 0;
+    const ok = g.on && dx > 80 && Math.abs(dy) < dx * 0.6 && Date.now() - g.t < 900;
+    hint.style.opacity = 0; hint.style.transform = ""; hint.classList.remove("ready");
+    g = null;
+    if (ok) goBack();
+  }
+  document.addEventListener("touchend", end, { passive: true });
+  document.addEventListener("touchcancel", end, { passive: true });
+})();
+
+document.addEventListener("click", ev => { if (ev.target.closest("#tutAgain")) { $("#settings").classList.remove("on"); if (typeof Home !== "undefined") Home.tutorial(); } });
