@@ -66,11 +66,12 @@ function senses(e) {
   if (!e) return null;
   if (e._s) return e._s;
   if (e.detail) e._s = e.detail.senses.map(x => ({ ...x, ko: cleanKo(x.ko) }));
+  else if (!e.ko && e.lite) e._s = [{ pos: e.lite.pos, ko: e.lite.ko, main: true, ex: [], lite: true }];
   else if (e.ko) e._s = e.ko.s.map((x, i) => ({ pos: x[0], ko: x[1], main: i === 0, ex: x[2] ? [[x[2], x[3] || ""]] : [] }));
   else return null;
   return e._s;
 }
-const hasKo = e => !!(e && (e.detail || e.ko));
+const hasKo = e => !!(e && (e.detail || e.ko || e.lite));
 function mainKo(e) { const s = senses(e); if (!s) return ""; return (s.find(x => x.main) || s[0]).ko; }
 // 목록·팝업용 짧은 뜻: 첫 ';' 앞까지, 긴 괄호 설명·⚠️ 주의문 빼고 40자 안쪽
 function shortKo(k) {
@@ -106,7 +107,27 @@ function loadScript(src) {
 }
 const enChunk = e => e.rank ? `data/en-${String(Math.floor((e.rank - 1) / 2000)).padStart(2, "0")}.js` : null;
 async function loadEn(e) { const f = enChunk(e); if (f) { try { await loadScript(f); } catch (x) {} } return VOCAB.en[e.w] || []; }
+// 첫 화면은 가벼운 색인(lite.js, 약 0.8MB)만 받고, 상세판 묶음(약 37MB)은 필요한 단어의 묶음만 받음 (2026-12-19)
+function applyLite() {
+  const L = VOCAB.lite || {};
+  for (const w in L) { const e = ensureEntry(w); const x = L[w]; e.lite = { ko: x[0], pos: x[1], p: x[2], emo: [...(x[3] || "")][0] || "", n: x[4] }; if (!e.detail) e._s = null; }
+}
+const detailFile = p => "data/detail-p" + String(p).padStart(2, "0") + ".js";
+function needDetail(list, again) {
+  // list: 단어 항목 배열. 상세판이 아직 없는 묶음만 받아서 다 받으면 again()으로 다시 그림
+  const ps = [...new Set((list || []).filter(e => e && e.lite && !e.detail).map(e => e.lite.p))];
+  if (!ps.length) return false;
+  Promise.all(ps.map(p => loadScript(detailFile(p)).catch(() => {}))).then(() => { applyDetail(); if (again) again(); });
+  return true;
+}
+let allKoLoaded = false, koSearchWait = false;
+async function loadBoot() {
+  try { await loadScript("data/ko-files.js"); } catch (e) {}
+  await Promise.all([loadScript("data/lite.js").catch(() => {}), ...(VOCAB.koFiles || []).map(f => loadScript("data/" + f).catch(() => {}))]);
+  applyKo(); applyLite();
+}
 async function loadAllKo() {
+  if (allKoLoaded) return; allKoLoaded = true;
   try { await loadScript("data/ko-files.js"); } catch (e) {}
   try { await loadScript("data/detail-files.js"); } catch (e) {}
   const all = [...(VOCAB.koFiles || []), ...(VOCAB.detailFiles || [])];
@@ -309,6 +330,7 @@ function onWordClick(w, ctx, raw, anchor) {
 function closePop() { POP = null; $("#pop").classList.remove("on"); $("#popBg").classList.remove("on"); }
 function renderPop(anchor) {
   if (!POP) return;
+  const pe = MAP.get(POP.w); if (pe) needDetail([pe], () => { if (POP && POP.w === pe.w) renderPop(anchor); });
   const pop = $("#pop"), e = MAP.get(POP.w), ss = e ? senses(e) : null, f = e ? freqInfo(e) : null;
   const saved = !!wb[POP.w];
   pop.innerHTML = `
@@ -370,6 +392,7 @@ let LIST = [];
 function filtered() {
   const q = S.q.trim().toLowerCase();
   const isKoQ = /[가-힣]/.test(q);
+  if (isKoQ && !allKoLoaded) { koSearchWait = true; loadAllKo().then(() => { koSearchWait = false; renderList(); }); }
   const lim = S.tier === "all" ? Infinity : +S.tier;
   let list = ENTRIES.filter(e =>
     (S.cat === "all" || catsOf(e).includes(S.cat)) &&
@@ -398,10 +421,10 @@ function renderChips() {
 }
 function itemHtml(e) {
   const f = freqInfo(e), ko = shortKo(mainKo(e)), n = senses(e) ? senses(e).length : 0;
-  const emo = e.detail && e.detail.scene ? [...(e.detail.scene.find(x => x[0] !== "🔁") || e.detail.scene[0])[0]][0] : "";
+  const emo = e.detail && e.detail.scene ? [...(e.detail.scene.find(x => x[0] !== "🔁") || e.detail.scene[0])[0]][0] : e.lite ? e.lite.emo : "";
   return `<li class="item ${S.sel === e.w ? "on" : ""}" data-id="${esc(e.w)}" data-ctx="">
       <span class="emo">${emo || `<span class="rk">${e.rank ? e.rank.toLocaleString() : "-"}</span>`}</span>
-      <span class="txt"><span class="hw">${esc(e.w)}${f.hot ? ` <span class="hot" title="주로 쓰는 단어">🔥</span>` : ""}${e.detail ? ` <span class="dbadge" title="상세판">상세</span>` : ""}</span>
+      <span class="txt"><span class="hw">${esc(e.w)}${f.hot ? ` <span class="hot" title="주로 쓰는 단어">🔥</span>` : ""}${e.detail || e.lite ? ` <span class="dbadge" title="상세판">상세</span>` : ""}</span>
         <span class="ko">${ko ? esc(ko) + (n > 1 ? ` <b class="nsense">외 ${n - 1}개 뜻</b>` : "") : `<span class="pending">한국어 뜻 준비 중</span>`}</span></span>
       <span class="side"><span class="lvb lv${lvOf(e)}" title="난이도 ${lvOf(e)}단계 ${LV[lvOf(e)]}">${lvOf(e)}단계</span><span class="stars" title="${f.label}">${starStr(f.stars)}</span></span><span class="chev">›</span>
     </li>`;
@@ -522,6 +545,7 @@ function renderDetail() {
   const el = $("#detail");
   const e = MAP.get(S.sel);
   if (!e) { el.innerHTML = `<div class="empty">목록에서 단어를 골라 보세요 👈</div>`; return; }
+  if (needDetail([e], () => { if (S.sel === e.w) renderDetail(); })) { el.innerHTML = `<div class="empty">상세판 불러오는 중…</div>`; return; }
   const d = e.detail, ss = senses(e);
   let html = heroHtml(e);
   if (d && d.scene) html += `<div class="sec">
@@ -655,7 +679,10 @@ function renderFlash() {
     el.innerHTML = `<div class="bar">${srcSel}</div><div class="panel empty">카드가 없어요. ${FC.src === "wb" ? "먼저 영어 단어를 눌러 단어장에 담아 보세요." : S.lv !== "all" ? "이 단계에는 아직 한국어 뜻이 있는 단어가 없어요(상세판·한국어 뜻을 빈도순으로 채우는 중이라 높은 단계는 나중에 늘어나요). 다른 단계를 골라 보세요." : "다른 분류를 골라 보세요."}</div>`;
     return;
   }
-  const c = FC.list[FC.i], ss = senses(c), d = c.detail;
+  const c = FC.list[FC.i];
+  needDetail(FC.list.slice(FC.i + 1, FC.i + 4));
+  if (needDetail([c], () => { if (FC.list[FC.i] === c) renderFlash(); })) { el.innerHTML = `<div class="panel empty">카드 불러오는 중…</div>`; return; }
+  const ss = senses(c), d = c.detail;
   const ex = exOf(c)[0] || (c.ctx ? [c.ctx, ""] : null);
   el.innerHTML = `
     <div class="bar">${srcSel}
@@ -708,9 +735,15 @@ function startQuiz() {
   if (QZ.src === "ctx") { QZ.qs = ST.ctxQs(QZ.book); QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = []; renderQuiz(); return; }
   const pool = (QZ.src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean).filter(e => lvOk(e, S.lv)) : filtered()).filter(hasKo);
   const others = ENTRIES.filter(hasKo);
-  QZ.qs = shuffle([...pool]).slice(0, 10).map(e => {
-    const right = mainKo(e);
-    const wrongs = shuffle(others.filter(x => x.w !== e.w && mainKo(x) !== right)).slice(0, 3).map(mainKo);
+  const pick = shuffle([...pool]).slice(0, 10);
+  if (needDetail(pick, () => buildQuiz(pick, others))) { $("#view-quiz").innerHTML = `<div class="panel empty">문제 준비 중…</div>`; return; }
+  buildQuiz(pick, others);
+}
+function buildQuiz(pick, others) {
+  QZ.qs = pick.map(e => {
+    const sk = x => shortKo(mainKo(x));   // 정답·오답 모두 같은 짧은 뜻 — 길이로 정답이 드러나지 않게
+    const right = sk(e);
+    const wrongs = shuffle(others.filter(x => x.w !== e.w && sk(x) !== right)).slice(0, 3).map(sk);
     const choices = shuffle([right, ...wrongs]);
     const exs = exOf(e);
     return { e, choices, ans: choices.indexOf(right), ex: exs[Math.floor(Math.random() * exs.length)] };
@@ -757,7 +790,7 @@ function renderQuiz() {
       ${done ? `
         <div class="qz-feedback">
           <b style="color:${QZ.picked === q.ans ? "var(--good)" : "var(--bad)"}">${QZ.picked === q.ans ? "⭕ 정답!" : "❌ 아쉬워요"}</b>
-          ${senses(e).length > 1 ? `<div class="muted" style="font-size:.625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => s.ko !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
+          ${senses(e).length > 1 ? `<div class="muted" style="font-size:.625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => shortKo(s.ko) !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
           ${e.detail && e.detail.scene ? sceneHtml(e.detail.scene) : ""}
           ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
           ${ex ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
@@ -2062,7 +2095,7 @@ setSyncState("local");
 document.querySelectorAll(".wbCount").forEach(b => b.textContent = Object.keys(wb).length);
 renderChips();
 renderList();
-loadAllKo().then(() => { renderChips(); renderList(); if (S.sel) renderDetail(); if (S.tab === "wb") renderWordbook(); });
+loadBoot().then(() => { renderChips(); renderList(); if (S.sel) renderDetail(); if (S.tab === "wb") renderWordbook(); });
 Sync.init();
 
 /* v2 디자인 미리보기 전환 */
