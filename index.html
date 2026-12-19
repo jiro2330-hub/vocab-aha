@@ -882,7 +882,18 @@ body.v2 .eb-nav{background:rgba(243,242,239,.95)}
 <script>
 // 폰 설치용(PWA): GitHub Pages 등 일반 웹 주소에서만 오프라인 저장 기능을 켬
 if ("serviceWorker" in navigator && /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname)) {
-  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  const T0 = Date.now(), hadCtl = !!navigator.serviceWorker.controller;
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").then(reg => {
+    // 홈 화면 앱은 껐다 켜도 새로 열리지 않고 이어질 때가 많아서, 다시 볼 때마다 새 버전 확인
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {}));
+  // 새 버전이 들어오면: 연 지 얼마 안 됐으면 바로 새로고침, 쓰는 중이면 알림만
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadCtl || swReloaded) return;
+    if (Date.now() - T0 < 15000) { swReloaded = true; location.reload(); }
+    else if (typeof toast === "function") toast("새 버전이 준비됐어요", "지금 바꾸기", () => { swReloaded = true; location.reload(); });
+  });
 }
 </script>
 </body>
