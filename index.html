@@ -887,11 +887,16 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
 .rd-head span{max-width:calc(100% - 120px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rd-more{position:absolute;right:8px;top:0;width:44px;height:44px;border:0;background:none;color:var(--sub);cursor:pointer;display:grid;place-items:center}
 .rd-view{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;margin:4px 0}
-.rd-foot{flex:none;height:44px;display:flex;align-items:center;justify-content:center;gap:12px}
+.rd-foot{position:relative;flex:none;height:44px;display:flex;align-items:center;justify-content:center;gap:12px}
 .rd-foot button{width:56px;height:44px;border:0;background:none;color:var(--sub);cursor:pointer;display:grid;place-items:center}
+.rd-menu .eb-top #rdRead.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.rd-menu .eb-top.rd-row{flex-wrap:nowrap;justify-content:flex-start;gap:8px}.rd-row>.btn{flex:none}.rd-row .eb-fam-dd{flex:1 1 0;min-width:0;max-width:220px;position:static}
+.rd-row .eb-fam{width:100%;display:flex;align-items:center;justify-content:space-between;gap:4px}.rd-row .fam-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop-quick{display:flex;gap:6px;margin:10px 0 4px}.pop-quick .btn{flex:1 1 auto;min-width:0;min-height:44px;padding:0 8px;white-space:nowrap;justify-content:center}.pop-quick .btn.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-soft)}
+.rd-foot .rd-stop{position:absolute;right:10px;top:0;width:auto;padding:0 8px;display:flex;align-items:center;gap:5px;color:var(--accent);font:inherit;font-size:.6875rem;font-weight:600}.rd-foot .rd-stop[hidden]{display:none}
 .rd-foot .eb-pg{min-width:96px;text-align:center;line-height:44px;cursor:pointer}
 .rd-shade{position:absolute;inset:0;background:rgba(23,25,30,.28)}
-.rd-menu{position:absolute;left:0;right:0;top:0;max-height:78%;overflow-y:auto;background:var(--card);padding:calc(8px + env(safe-area-inset-top)) 16px 16px;border-bottom:1px solid var(--line);border-radius:0 0 18px 18px}
+.rd-menu{position:absolute;left:0;right:0;top:0;max-height:86%;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--card);padding:calc(8px + env(safe-area-inset-top)) 16px 16px;border-bottom:1px solid var(--line);border-radius:0 0 18px 18px}
 .rd-shade[hidden],.rd-menu[hidden]{display:none}
 .rd-menu .eb-top{max-width:900px;margin-bottom:10px}.rd-menu .st-bar,.rd-menu .st-panel,.rd-menu .st-tip{max-width:900px}
 .rd-menu .eb-top:not(.eb-more){flex-wrap:nowrap}.rd-menu .eb-title{order:0;flex:1 1 0;white-space:nowrap;text-align:center}
@@ -914,6 +919,13 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
 .look-new .reader .tok.saved{border-bottom-width:1.5px}
 #reader .sent.mk-sent{background:var(--mk);-webkit-box-decoration-break:clone;box-decoration-break:clone}#reader .sent.mk-sent .tok{background:none!important}
 .rd-menu .st-bar{flex-wrap:wrap;overflow:visible}
+.st-lv{max-width:900px;margin:0 auto 12px}.st-lv b{font-size:.6875rem}.st-lv p{margin:6px 0 0;font-size:.65625rem;color:var(--sub)}
+.st-lvrow{display:flex;gap:8px;align-items:center}.st-lvrow #stUnk{flex:none}.rd-menu #stUnk.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.st-seg.off{opacity:.55}.st-seg.off button.on{background:none;color:var(--sub);font-weight:400}
+.st-seg{display:flex;flex:1;min-width:0;background:var(--bg);border-radius:12px;padding:3px}
+.st-seg button{flex:1;min-width:0;min-height:44px;border:0;border-radius:10px;background:none;font:inherit;font-size:.6875rem;color:var(--sub);cursor:pointer;white-space:nowrap}
+.st-seg button.on{background:var(--accent);color:var(--on);font-weight:600}
+.eb-cover.art{background:url(classics/covers.webp) 0 0/1000% 600% no-repeat}
 .rd-menu .st-panel{border:0;padding:8px 0 0}.rd-menu .st-words{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
 .rd-menu .st-w{min-width:0}.rd-menu .st-wk{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rd-menu:has(.ebf-menu:not([hidden])){overflow:visible}.rd-menu .ebf-menu{max-height:min(48vh,420px)}
@@ -942,7 +954,8 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
     <button class="gear" data-act="settings" title="설정" aria-label="설정"><svg class="svgi" aria-hidden="true"><use href="#i-set"/></svg></button>
     <div class="settings" id="settings">
       <details class="set-tip"><summary>이 앱 쓰는 법</summary><p>화면의 <b>영어 단어를 누르면 설명 창</b>이 떠요. 거기서 <b>단어장에 담기</b>를 누르면 저장되고, 담은 단어에는 밑줄이 생겨요.</p><p>단어 그림을 감싼 원은 복습할 때마다 한 칸씩 차요. <b>네 칸이 다 차면 외운 단어</b>예요.</p><p>자주 쓰는 영어 단어 20,000개가 들어 있어요.</p></details>
-      <label>읽어주는 목소리 <select id="voiceSel"><option value="">기본 영어 음성</option></select></label>
+      <label>읽어주는 목소리 <select id="voiceSel"><option value="">가장 자연스러운 목소리</option></select></label>
+      <p id="voiceTip" class="muted" style="font-size:.65625rem" hidden></p>
       <label>읽기 속도 <span><input type="range" id="rate" min="0.5" max="1.4" step="0.1" style="width:180px;vertical-align:middle"> <b id="rateVal"></b></span></label>
       <label class="row"><input type="checkbox" id="clickSpeak"> 단어를 누르면 발음도 들려주기</label>
       <div class="bk-box">

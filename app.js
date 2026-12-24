@@ -275,17 +275,45 @@ function toast(msg, actLabel, fn) {
 
 /* ===================== 음성 ===================== */
 const TTS = {
-  ok: "speechSynthesis" in window,
+  /* 스토어 앱(Capacitor)으로 포장하면 @capacitor-community/text-to-speech로 폰에 내려받은 고음질 목소리까지 씀. 웹에서는 nat이 없어 예전 방식 그대로 */
+  nat: window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins ? Capacitor.Plugins.TextToSpeech || null : null,
+  run: 0, raw: null,
+  ok: "speechSynthesis" in window || !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.TextToSpeech),
   voices: [],
-  load() {
-    if (!this.ok) return;
-    this.voices = speechSynthesis.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
-    const sel = $("#voiceSel");
-    sel.innerHTML = `<option value="">기본 영어 음성</option>` +
-      this.voices.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join("");
-    sel.value = this.voices.some(v => v.name === settings.voice) ? settings.voice : "";
+  /* 장난 목소리·옛날 기계음은 빼고, 자연스러운 순서로 정렬 */
+  FUN: /albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|fred|good news|hysterical|jester|junior|kathy|organ|pipe|princess|ralph|superstar|trinoids|whisper|wobble|zarvox|bruce|agnes|vicki|victoria|novelty|espeak/i,
+  OLD: /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b|eloquence/i,
+  score(v) {
+    const n = v.name + " " + v.voiceURI; let p = 0;
+    if (/^[a-z]{2,3}[-_][a-z]{2,3}[-_]/i.test(v.voiceURI || v.name) && /-(local|network)$|-language$/i.test(n.trim())) return (/network/i.test(n) ? navigator.onLine === false ? 5 : 72 : /-language$/i.test(n.trim()) ? 60 : 66) + (/^en[-_]US/i.test(v.lang) ? 12 : /^en[-_]GB/i.test(v.lang) ? 8 : 0);   // 안드로이드 Google 음성: 인터넷 > 내려받은 것
+    if (/natural|neural/i.test(n)) p += 100; else if (/premium/i.test(n)) p += 90; else if (/enhanced/i.test(n)) p += 80; else if (/siri/i.test(n)) p += 75;
+    else if (/google/i.test(n)) p += 70; else if (/samantha|\bava|\balex\b|allison|susan|zoe|nicky|aaron|evan|joelle|noelle|nathan|tom\b/i.test(n)) p += 50; else if (/daniel|serena|kate|karen|moira|tessa|arthur|martha|catherine|gordon/i.test(n)) p += 40;
+    if (/^en[-_]US/i.test(v.lang)) p += 12; else if (/^en[-_]GB/i.test(v.lang)) p += 8;
+    if (/aria|jenny|ava\b|emma|andrew|brian/i.test(n)) p += 3;
+    return p;
   },
-  voice() { return this.voices.find(v => v.name === settings.voice) || this.voices.find(v => /en-US/i.test(v.lang)) || this.voices[0]; },
+  async loadNative() {   // 번호(idx)는 폰이 준 목록의 순서. 설정에서 목소리를 받고 돌아오면 다시 읽음
+    try { this.raw = (await this.nat.getSupportedVoices()).voices.map((v, idx) => ({ name: /-(local|network|language)$/i.test(v.voiceURI || "") ? v.voiceURI : v.name, lang: v.lang, voiceURI: v.voiceURI || "", idx })); } catch (e) { this.raw = []; }
+    if (!this.raw.length && (this.tries = (this.tries || 0) + 1) < 8) setTimeout(() => this.loadNative(), 500);   // 안드로이드는 음성 엔진이 켜지는 데 잠깐 걸림
+    this.fill();
+  },
+  load() { if (!this.ok) return; if (this.nat) this.loadNative(); else this.fill(); },
+  fill() {
+    const seen = new Set();
+    this.voices = (this.nat ? this.raw || [] : speechSynthesis.getVoices()).filter(v => /^en(-|_|$)/i.test(v.lang) && !this.FUN.test(v.name) && !this.OLD.test(v.name) && !/eloquence|speech\.synthesis\.voice\.(?!compact)[A-Z]/.test(v.voiceURI) && !seen.has(v.name + v.lang) && seen.add(v.name + v.lang))
+      .sort((a, b) => this.score(b) - this.score(a)).slice(0, 6);
+    const sel = $("#voiceSel"), nat = { US: "미국", GB: "영국", AU: "호주", IE: "아일랜드", IN: "인도", ZA: "남아공", CA: "캐나다" };
+    const best = this.voices[0], cnt = {};
+    const label = v => { const c = nat[v.lang.slice(3, 5).toUpperCase()] || v.lang; if (!/-(local|network|language)$/i.test(v.name)) return v.name.replace(/ Online.*| - English.*/g, ""); cnt[c] = (cnt[c] || 0) + 1; return `Google 음성 ${cnt[c]}`; };
+    sel.innerHTML = `<option value="">가장 자연스러운 목소리${best ? ` (${esc(label(best))})` : ""}</option>` +
+      this.voices.slice(1).map(v => `<option value="${esc(v.name)}">${esc(label(v))} · ${nat[v.lang.slice(3, 5).toUpperCase()] || esc(v.lang)}</option>`).join("");
+    sel.value = this.voices.some((v, i) => i && v.name === settings.voice) ? settings.voice : "";
+    // 더 좋은 목소리를 받는 법: 실제로 효과가 있는 기기에만 안내(아이폰·아이패드는 내려받은 고음질 음성을 웹앱에 열어 주지 않음)
+    const ua = navigator.userAgent, ios = /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), tip = $("#voiceTip"), good = best && this.score(best) >= (this.nat ? 80 : 100);
+    const msg = this.nat && ios && !good ? "더 자연스럽게 들으려면: 아이폰 설정 → 손쉬운 사용 → 읽기 및 말하기 → 음성 → 영어에서 Ava나 Allison의 '프리미엄' 또는 '고품질'을 내려받으세요(무료). 받고 돌아오면 자동으로 바뀌어요" : ios || good ? "" : /Android/.test(ua) ? "더 자연스럽게 들으려면: 휴대폰 설정에서 '텍스트 음성 변환'을 찾아 Google 음성의 영어 목소리를 내려받으세요" : /Windows/.test(ua) ? "더 자연스럽게 들으려면: 이 앱을 Edge 브라우저로 여세요. 사람 같은 영어 목소리가 들어 있어요(인터넷 연결 필요)" : "";
+    if (tip) { tip.textContent = msg; tip.hidden = !msg; }
+  },
+  voice() { return this.voices.find(v => v.name === settings.voice) || this.voices[0]; },   // 고를 만한 것이 없으면 기기 기본 영어 음성
   utter(text) {
     const u = new SpeechSynthesisUtterance(text);
     const v = this.voice();
@@ -293,12 +321,29 @@ const TTS = {
     u.rate = settings.rate;
     return u;
   },
+  say(text) { const v = this.voice(), o = { text, lang: v ? v.lang : "en-US", rate: settings.rate, category: "playback" }; if (v) o.voice = v.idx; clearTimeout(this.tk); this.talking = 1; this.tk = setTimeout(() => { this.talking = 0; }, 2000 + text.length * 120); return this.nat.speak(o); },
   speak(text) {
+    readEnd();
     if (!this.ok) { toast("이 브라우저는 음성 읽기를 지원하지 않아요"); return; }
-    speechSynthesis.cancel(); speechSynthesis.speak(this.utter(text));
+    if (this.nat) { this.run++; this.say(text).catch(() => {}); return; }
+    this.run++; speechSynthesis.cancel(); speechSynthesis.speak(this.utter(text));
   },
+  async readNative(list, onEach) {
+    const run = ++this.run;
+    for (let i = 0; i < list.length; i++) { onEach && onEach(i); try { await this.say(list[i]); } catch (e) {} if (run !== this.run) return; }
+    onEach && onEach(-1);
+  },
+  one(text, done, keep) {   // 한 문장 읽고 끝나면 알림(따라 읽기·이어 듣기). 그 사이 멈추거나 다른 것을 읽으면 알리지 않음
+    if (!keep) readEnd();
+    const run = ++this.run, end = () => { if (run === this.run) done(); };
+    if (this.nat) { this.say(text).catch(() => {}).then(end); return; }
+    speechSynthesis.cancel(); const u = this.cur = this.utter(text); u.onend = u.onerror = end; speechSynthesis.speak(u);
+  },
+  get busy() { return this.nat ? this.talking > 0 : this.ok && speechSynthesis.speaking; }, talking: 0,
   speakAll(list, onEach) {
+    readEnd();
     if (!this.ok) { toast("이 브라우저는 음성 읽기를 지원하지 않아요"); return; }
+    if (this.nat) { this.readNative(list, onEach); return; }
     speechSynthesis.cancel();
     list.forEach((text, i) => {
       const u = this.utter(text);
@@ -307,7 +352,7 @@ const TTS = {
       speechSynthesis.speak(u);
     });
   },
-  stop() { if (this.ok) speechSynthesis.cancel(); }
+  stop() { readEnd(); this.run++; if (this.nat) { this.talking = 0; this.nat.stop().catch(() => {}); } else if (this.ok) speechSynthesis.cancel(); }
 };
 
 /* ===================== 단어장 ===================== */
@@ -342,6 +387,7 @@ function renderPop(anchor) {
     </div>
     ${POP.raw.toLowerCase().replace(/’/g, "'") !== POP.w ? `<div class="pop-form">'${esc(POP.raw)}'${/['’]/.test(POP.raw) ? " (줄임말)" : ""}의 기본형</div>` : ""}
     ${f ? `<div class="pop-freq">${f.label}${f.rank ? ` · ${f.rank.toLocaleString()}위` : ""}</div>` : ""}
+    ${hlBtns(POP.k)}
     <div class="pop-body">
       ${ss ? `<ol class="pop-senses">${ss.slice(0, 4).map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>
         ${ss.length > 4 ? `<div class="muted pop-more">외 ${ss.length - 4}개 뜻은 '자세히 보기'에서</div>` : ""}
@@ -349,13 +395,13 @@ function renderPop(anchor) {
       : `<div id="popEn" class="muted">${e ? "한국어 뜻은 준비 중이에요. 영어 뜻풀이 불러오는 중…" : "단어 목록(2만 개)에 없는 단어예요."}</div>`}
       ${ST.popHtml(e)}
     </div>
-    ${POP.ctx ? `<div class="pop-ctx"><b>이 문장에서</b> ${esc(POP.ctx)} <button class="icon-btn sm" data-say="${esc(POP.ctx)}" title="문장 듣기">${ic("vol")}</button></div>` : ""}
+    ${POP.ctx ? `<div class="pop-ctx"><b>이 문장에서</b> ${esc(POP.ctx)}${POP.k ? "" : ` <button class="icon-btn sm" data-say="${esc(POP.ctx)}" title="문장 듣기">${ic("vol")}</button>`}</div>` : ""}
     <div class="pop-actions">
       <button class="btn ${saved ? "" : "primary"}" data-act="pop-add">${saved ? "단어장에서 빼기" : "단어장에 담기"}</button>
       ${e ? `<button class="btn" data-act="pop-detail">자세히 보기</button>`
           : `<a class="btn" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(POP.w)}" target="_blank" rel="noopener">네이버 사전 ↗</a>`}
     </div>
-    ${(e && e.rank) || POP.k ? `<div class="pop-sub">${e && e.rank ? ST.popBtn(POP.w) : ""}${hlBtns(POP.k)}</div>` : ""}`;
+    ${e && e.rank ? `<div class="pop-sub">${ST.popBtn(POP.w)}</div>` : ""}`;
   pop.classList.add("on");
   if (isMobile()) { $("#popBg").classList.add("on"); pop.style.left = pop.style.top = ""; }
   else if (anchor) {
@@ -965,7 +1011,7 @@ let famMore = false;
 function ebFamMenuHtml() {
   const cur = ebFam()[0], front = EB_FAMS.filter(f => FAM_FRONT.includes(f[0]) || f[0] === cur), rest = EB_FAMS.filter(f => !front.includes(f));
   const opt = f => `<button class="dd-opt ebf-opt ${f[0] === cur ? "on" : ""}" data-act="eb-fam-pick" data-f="${f[0]}" style="font-family:${f[2].replace(/"/g, "'")}">
-      <span>Aa ${f[1]}</span>${f[0] === cur ? "<small>✓</small>" : ""}</button>`;
+      <span>${f[1]}</span>${f[0] === cur ? "<small>✓</small>" : ""}</button>`;
   return front.map(opt).join("") + (famMore ? [...new Set(rest.map(f => f[4]))].map(c => `<div class="ebf-cat">${c}</div>` + rest.filter(f => f[4] === c).map(opt).join("")).join("")
     : `<button class="dd-opt ebf-more" data-act="eb-fam-more">글씨체 더 보기 (${rest.length})</button>`);
 }
@@ -1010,6 +1056,8 @@ function coverLabel(t) {
   return out || w[0].slice(0, 12);
 }
 function coverHtml(b) {
+  const at = (VOCAB.classics || []).findIndex(x => x.id === b.id);   // 고전 60권: classics/covers.webp(10칸×6줄, 순서는 library.js와 같음)
+  if (at >= 0) return `<div class="eb-cover art" style="background-position:${(at % 10) / 9 * 100}% ${Math.floor(at / 10) / 5 * 100}%"></div>`;
   const t = (b.title || "").toLowerCase();
   const m = COVER_MOTIFS.find(([re]) => re.test(t));
   let h = 0; for (const c of b.title || "") h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -1725,21 +1773,22 @@ function renderReader() {
     <div class="rd-head" data-act="rd-menu"><span>${esc(EB.book.title)}</span><button class="rd-more" data-act="rd-menu" aria-label="메뉴 열기">${ic("set")}</button></div>
     <div class="rd-view" id="rdView"><div id="reader" class="eb-pages look-new ${EB.book.mine ? "gap" : ""} fam-${fam[0]} ${hide ? "hideko" : ""}"><article class="reader" lang="en">${secHtml(RD.sec)}</article></div></div>
     ${ST.mode ? `<div class="rd-dock">${ST.dockHtml()}</div>` : ""}
-    <div class="rd-foot"><button data-act="eb-prev" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="rdPg" data-act="rd-menu"></span><button data-act="eb-next" aria-label="다음 쪽">${ic("next")}</button></div>
+    <div class="rd-foot"><button data-act="eb-prev" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="rdPg" data-act="rd-menu"></span><button data-act="eb-next" aria-label="다음 쪽">${ic("next")}</button><button class="rd-stop" id="rdStop" data-act="eb-read" ${READ.on ? "" : "hidden"}>${ic("stop")}멈추기</button></div>
     <div class="rd-shade" data-act="rd-menu" ${RD.menu ? "" : "hidden"}></div>
     <div class="rd-menu" id="rdMenu" ${RD.menu ? "" : "hidden"}>
       <div class="eb-top"><button class="btn sm" data-act="eb-lib">${ic("prev")}서재</button><b class="eb-title">${esc(EB.book.title)}</b><button class="pop-x" data-act="rd-menu" title="메뉴 닫기">${ic("x")}</button></div>
       <div class="rd-seek"><input type="range" id="ebSlider" min="0" max="1000" value="${rdPermil()}" aria-label="책 안에서 이동"><span class="eb-pg" id="rdPct">${Math.round(rdPermil() / 10)}%</span></div>
-      <div class="eb-top eb-more">
-        <button class="btn sm" data-act="eb-read">${ic("vol")}이 쪽 듣기</button>
-        <button class="btn sm" data-act="stop" title="정지">${ic("stop")}</button>
+      <div class="eb-top eb-more rd-row">
+        <button class="btn sm ${READ.on ? "on" : ""}" data-act="eb-read" id="rdRead" aria-pressed="${READ.on}">${ic("vol")}듣기</button>
+        <div class="dd eb-fam-dd" id="ebFamDD"><button class="btn sm dd-btn eb-fam" data-act="eb-fam-menu" title="글씨체 고르기" style="font-family:${fam[2].replace(/"/g, "'")}"><span class="fam-nm">${fam[1].replace(" (기본)", "")}</span> <span class="dd-car">▾</span></button><div class="dd-menu ebf-menu" hidden></div></div>
         <button class="btn sm" data-act="eb-font" data-d="-1" title="글자 작게">A−</button>
         <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
-        <div class="dd eb-fam-dd" id="ebFamDD"><button class="btn sm dd-btn eb-fam" data-act="eb-fam-menu" title="글씨체 고르기" style="font-family:${fam[2].replace(/"/g, "'")}">Aa ${fam[1]} <span class="dd-car">▾</span></button><div class="dd-menu ebf-menu" hidden></div></div>
+      </div>
+      ${wide || EB.hasKo || (EB.book.mine && !EB.book.ocr) ? `<div class="eb-top">
         ${wide ? `<button class="btn sm ${rdTwo() ? "on" : ""}" data-act="eb-spread">두 쪽</button>` : ""}
         ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
         ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">내보내기</button>` : ""}
-      </div>
+      </div>` : ""}
       ${ST.barHtml()}
     </div>
   </div>`;
@@ -1747,6 +1796,7 @@ function renderReader() {
   RD.art.querySelectorAll("p[data-p]").forEach(p => { p.querySelectorAll(".tok").forEach((t, i) => { t.dataset.k = p.dataset.p + ":" + i; }); prettyMarks(p); });
   applyHl(RD.art);
   rdLayout();
+  if (READ.on) { const x = readSents()[READ.i]; if (x && rdPageOf(x) >= 0) x.classList.add("playing"); }
   ST.afterRender();
   if (settings.ebCheck) rdLayout();   // ✓ 표시가 붙으면 줄이 밀리므로 다시 나눔
   rdFonts();
@@ -1795,9 +1845,15 @@ function rdFonts() {   // 글꼴이 늦게 도착하면 줄 길이가 바뀌므�
   document.fonts.load(q).then(() => { if (EB.mode === "read" && RD.art && RD.art.isConnected) { RD.cnt = {}; rdLayout(); } }).catch(() => {});
 }
 /* 쪽 넘기기 */
-function rdFlip(d) {
+function rdFlip(d) {   // 손으로 넘김. 듣는 중이면 넘긴 쪽부터 이어서 읽음
   if (!RD.art || !RD.art.isConnected) return;
-  TTS.stop(); RD.art.querySelectorAll(".sent.playing").forEach(x => x.classList.remove("playing")); ST.sel = -1; ST.clearRec();
+  const edge = (d > 0 && RD.pg === RD.n - 1 && RD.sec === EB.secs.length - 1) || (d < 0 && !RD.pg && !RD.sec), on = READ.on;
+  if (!edge) TTS.stop();
+  rdGo(d);
+  if (on && !edge) readStart();
+}
+function rdGo(d) {
+  ST.sel = -1; ST.clearRec();
   const EASE = "transform .24s cubic-bezier(.2,.7,.3,1)", to = RD.pg + d;
   if (to >= 0 && to < RD.n) { RD.pg = to; RD.art.style.transition = EASE; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); return; }
   const s = RD.sec + d;
@@ -1809,6 +1865,38 @@ function rdFlip(d) {
 }
 function rdTo(pi, ti = 0) { TTS.stop(); ST.sel = -1; ST.clearRec(); EB.pos = { pi: Math.min(Math.max(pi, 0), EB.paras.length - 1), ti }; renderReader(); }
 const rdSeek = v => { const T = EB.cum[EB.cum.length - 1] * v / 1000; let i = EB.cum.findIndex(c => c > T) - 1; if (i < 0) i = v ? EB.paras.length - 1 : 0; rdTo(i); };
+/* 듣기: 지금 쪽부터 책 끝까지 문장을 하나씩 이어 읽고, 쪽도 따라 넘어감 */
+const READ = { on: false, i: 0, short: 0, t: 0, lock: null };
+const readSents = () => RD.art ? [...RD.art.querySelectorAll(".sent")].filter(x => /[A-Za-z]/.test(x.dataset.ctx)) : [];
+function readUi() { const a = $("#rdRead"), b = $("#rdStop"); if (a) { a.classList.toggle("on", READ.on); a.setAttribute("aria-pressed", READ.on); } if (b) b.hidden = !READ.on; }
+const readMark = el => document.querySelectorAll("#reader .sent.playing").forEach(x => x !== el && x.classList.remove("playing"));
+function readEnd() { if (!READ.on) return; READ.on = false; clearTimeout(READ.t); readMark(null); readUi(); if (READ.lock) { READ.lock.release().catch(() => {}); READ.lock = null; } }
+function readStart() {
+  if (!TTS.ok) { toast("이 브라우저는 음성 읽기를 지원하지 않아요"); return; }
+  const ss = readSents(); let i = ss.findIndex(x => rdPageOf(x) >= RD.pg);   // 이 쪽에서 시작하는 첫 문장
+  if (i < 0) i = ss.length;
+  READ.on = true; READ.i = i; READ.short = 0; readUi(); readLock(); readStep();
+}
+function readLock() { if (navigator.wakeLock && !READ.lock) navigator.wakeLock.request("screen").then(l => { if (READ.on) READ.lock = l; else l.release(); }).catch(() => {}); }   // 듣는 동안 화면이 꺼지면 소리도 끊기므로 켜 둠
+function readShow(pg) { if (pg === RD.pg || pg < 0 || pg >= RD.n) return; RD.pg = pg; RD.art.style.transition = "transform .24s cubic-bezier(.2,.7,.3,1)"; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); }
+function readStep() {
+  if (!READ.on || !RD.art || !RD.art.isConnected) { readEnd(); return; }
+  const el = readSents()[READ.i];
+  if (!el) {   // 이 장이 끝남 → 다음 장
+    if (RD.sec >= EB.secs.length - 1) { TTS.stop(); readShow(RD.n - 1); toast("책 끝까지 읽었어요"); return; }
+    EB.pos = { pi: EB.secs[RD.sec + 1][0], ti: 0 }; renderReader(); READ.i = 0; readStep(); return;
+  }
+  const pg = rdPageOf(el), text = el.dataset.ctx, t0 = Date.now(), toks = [...el.querySelectorAll(".tok")];
+  readShow(pg); el.classList.add("playing"); readMark(el);
+  const here = toks.filter(t => rdPageOf(t) <= pg).length;   // 다음 쪽까지 이어진 문장은 읽는 도중에 넘김
+  clearTimeout(READ.t); if (toks.length && here < toks.length) { const sec = RD.sec; READ.t = setTimeout(() => { if (READ.on && RD.sec === sec) readShow(rdPageOf(readSents()[READ.i]) + 1); }, text.length * 68 / settings.rate * here / toks.length); }
+  TTS.one(text, () => {
+    READ.short = text.length > 20 && Date.now() - t0 < 80 ? READ.short + 1 : 0;
+    if (READ.short > 2) { TTS.stop(); toast("소리를 낼 수 없어요. 잠시 뒤 다시 눌러 주세요"); return; }   // 소리 없이 책 끝까지 넘어가는 일을 막음
+    READ.i++; readStep();
+  }, true);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && READ.on) { READ.lock = null; readLock(); } });
 function rdMenu(on) { RD.menu = on ?? !RD.menu; const m = $("#rdMenu"), s = $(".rd-shade"); if (!m) return; m.hidden = s.hidden = !RD.menu; if (!RD.menu) toggleEbFamMenu(false); }
 function rdFont(d) { const o = EB_FONTS.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).map(x => x[1]), at = o.indexOf(settings.ebFont ?? 2), n = o[Math.min(Math.max(at + d, 0), o.length - 1)]; if (n === (settings.ebFont ?? 2)) { toast(d > 0 ? "가장 큰 글자예요" : "가장 작은 글자예요"); return; } settings.ebFont = n; saveSettings(); renderReader(); }
 
@@ -1865,7 +1953,8 @@ function applyHl(art) {
 }
 const hlKeys = (k, sent) => { const t = document.querySelector(`#reader .tok[data-k="${k}"]`); if (!t) return []; return sent ? [...t.closest(".sent").querySelectorAll(".tok[data-k]")].map(x => x.dataset.k) : [k]; };
 const hlOn = ks => ks.length && ks.every(k => EB.ann.hl[k]);
-const hlBtns = k => k && EB.ann && S.tab === "ebook" && EB.mode === "read" ? `<button class="btn sm" data-act="pop-hl" data-s="1">${hlOn(hlKeys(k, 1)) ? "문장 형광펜 지우기" : "문장 형광펜"}</button><button class="btn sm" data-act="pop-hl" data-s="">${hlOn(hlKeys(k)) ? "단어 형광펜 지우기" : "단어 형광펜"}</button>` : "";
+const hlBtn = (k, sent, t) => { const on = hlOn(hlKeys(k, sent)); return `<button class="btn sm ${on ? "on" : ""}" data-act="pop-hl" data-s="${sent}" aria-pressed="${!!on}">${t}</button>`; };
+const hlBtns = k => k && EB.ann && S.tab === "ebook" && EB.mode === "read" ? `<div class="pop-quick">${POP.ctx ? `<button class="btn sm" data-say="${esc(POP.ctx)}">${ic("vol")}문장 듣기</button>` : ""}${hlBtn(k, "1", "문장 형광펜")}${hlBtn(k, "", "단어 형광펜")}</div>` : "";
 
 /* ===== PC·폰·태블릿 동기화 (웹 버전에서만): 내가 넣은 책 + 형광펜·필기 ===== */
 const EBSync = {
@@ -2052,12 +2141,7 @@ document.addEventListener("click", ev => {
       ANN.save(); applyHl(RD.art); renderPop(null); break;
     }
     case "eb-spread": settings.ebSpread = !rdTwo(); saveSettings(); renderReader(); break;
-    case "eb-read": {
-      rdMenu(false); let ss = ST.sents().filter(x => onPage(x));
-      const st = ss.filter(x => { const r = x.getClientRects()[0], v = $("#rdView").getBoundingClientRect(); return r && r.left >= v.left - 2; }); if (st.length) ss = st;   // 앞쪽에서 시작한 문장은 빼고
-      TTS.speakAll(ss.map(x => x.dataset.ctx), i => ss.forEach((x, k) => x.classList.toggle("playing", k === i)));
-      break;
-    }
+    case "eb-read": { if (READ.on) TTS.stop(); else readStart(); break; }   // 메뉴는 열어 둬서 켜짐(색)을 보여 줌
     case "pop-add": {
       const w = POP.w;
       if (wb[w]) { removeWord(w); toast(`'${w}' 단어장에서 뺐어요`); }
@@ -2176,7 +2260,7 @@ ST.init();
 $("#rate").value = settings.rate;
 $("#rateVal").textContent = settings.rate.toFixed(1) + "x";
 $("#clickSpeak").checked = settings.clickSpeak;
-if (TTS.ok) { TTS.load(); speechSynthesis.onvoiceschanged = () => TTS.load(); }
+if (TTS.ok) { TTS.load(); if (TTS.nat) document.addEventListener("visibilitychange", () => { if (!document.hidden) TTS.load(); }); else speechSynthesis.onvoiceschanged = () => TTS.load(); }
 setSyncState("local");
 document.querySelectorAll(".wbCount").forEach(b => b.textContent = Object.keys(wb).length);
 renderChips();
