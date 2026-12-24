@@ -53,9 +53,15 @@ const ST = {
     this.refreshMarks();
     if (EB.book) this.coverage(EB.book.id, EB.paras, true);
   },
+  // 모르는 단어 표시: 새 모양에서는 같은 단어를 한 쪽에서 처음 한 번만
+  markUnk() {
+    const once = !isOldLook();
+    document.querySelectorAll("#reader article").forEach(a => { const seen = new Set();
+      a.querySelectorAll(".tok").forEach(t => { const u = this.unkTok(t) && !(once && seen.has(t.dataset.w)); if (u) seen.add(t.dataset.w); t.classList.toggle("unk", u); }); });
+  },
   refreshMarks() {
     this.findNames();
-    document.querySelectorAll("#reader .tok").forEach(t => t.classList.toggle("unk", this.unkTok(t)));
+    this.markUnk();
     const b = $("#stNewBtn"); if (b) b.innerHTML = `새 단어 <b>${this.pageUnk().length}</b>`;
     if (this.panel === "new") { const p = $("#stPanel"); if (p) p.outerHTML = this.panelHtml(); }
   },
@@ -160,7 +166,7 @@ const ST = {
     const r = $("#reader"); if (!r) return;
     r.classList.toggle("unkon", !!settings.ebUnk);
     this.findNames();
-    if (settings.ebUnk) r.querySelectorAll(".tok").forEach(t => t.classList.toggle("unk", this.unkTok(t)));
+    if (settings.ebUnk) this.markUnk();
     const b = $("#stNewBtn"); if (b) b.innerHTML = `새 단어 <b>${settings.ebUnk || this.panel === "new" ? this.pageUnk().length : "…"}</b>`;
     if (this.panel === "new") { const p = $("#stPanel"); if (p) p.outerHTML = this.panelHtml(); }
     const und = (EB.ann && EB.ann.und) || {};

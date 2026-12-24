@@ -381,7 +381,7 @@ document.addEventListener("click", e => {
   e.preventDefault(); e.stopPropagation();
   if (ST.mode && t.closest("#reader")) { const s = t.closest(".sent"); if (s) ST.pick(s); return; }   // 따라 읽기·문장 구조 모드: 단어 대신 문장 고르기
   const ctxEl = t.closest("[data-ctx]");
-  onWordClick(t.dataset.w, ctxEl ? ctxEl.dataset.ctx : "", t.textContent, t);
+  onWordClick(t.dataset.w, ctxEl ? ctxEl.dataset.ctx : "", t.textContent.replace(/’/g, "'"), t);
 }, true);
 
 /* ===================== 상태 ===================== */
@@ -920,12 +920,47 @@ const EB_FAMS = [   // [키, 이름, 글꼴 목록, 구글 폰트 family 값, �
   ["himelody", "하이 멜로디", `"Indie Flower","Hi Melody",cursive`, "Indie+Flower&family=Hi+Melody", "손글씨"],
   ["brush", "붓글씨", `"Caveat","Nanum Brush Script",cursive`, "Caveat:wght@400;600&family=Nanum+Brush+Script", "손글씨"]
 ];
+/* ----- 본문 모양 -----
+   new = '책처럼'(2026-12-24 기본: 왼쪽 정렬·좁힌 행간·들여쓰기만, 카드 없음), old = 예전 모양(그때 쓴 펜 필기가 제자리에 보임)
+   규칙: 필기 저장 키 inkKey의 마지막 칸은 쪽 번호, 첫 칸은 '글자 단계:글씨체:v2'. 옛 키는 지우지 않음 */
+const isOldLook = () => settings.ebLook === "old";
+const HD_RE = /^(?:(?:chapter|letter|stave|canto|act|scene)\s+(?:[\divxlc]+\b|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|(?:book|part|volume)\s+(?:the\s+\w+|[\divxlc]+\b|one|two|three|four|five|six|seven|eight)|(?:contents|preface|introduction|prologue|epilogue|postscript)\W*$|[IVXLC]+\.?$|(?:[IVXLC]+|\d{1,2})\.\s+[A-Z][^.]{2,60}$)/i;
+const isHead = p => p.length <= 90 && !/^["“'‘*]/.test(p) && (HD_RE.test(p) || (/[A-Z]{3}/.test(p) && !/[a-z]/.test(p)));
+const isVerse = list => list.length >= 10 && list.filter(p => p.length < 70 && !/["”.!?]$/.test(p)).length / list.length > .55;
+// 화면에서만 문장부호를 책처럼(-- → —, 곧은 따옴표 → 둥근 따옴표). 원문·저장 문장은 그대로
+function prettyMarks(pEl) {
+  const w = document.createTreeWalker(pEl, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest(".ko,.kom") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  let n, prev = " ", open = false; const list = [];
+  while ((n = w.nextNode())) list.push(n);
+  list.forEach((t, i) => {
+    const next = () => (list[i + 1] ? list[i + 1].data[0] : " ") || " ";
+    let out = "", d = t.data.replace(/-{2,}/g, "\u2060\u2014");
+    for (let k = 0; k < d.length; k++) {
+      const c = d[k], nx = d[k + 1] || next();
+      if (c === '"') { const o = /[\s(\[\u2014\u2018\u2060]/.test(prev) ? true : /\s/.test(nx) ? false : !open; out += o ? "\u201c" : "\u201d"; open = o; }
+      else if (c === "'") out += /[\s(\[\u2014\u201c]/.test(prev) && /[A-Za-z]/.test(nx) && !/^(?:tis|twas|twere|twill|em|til|bout|cause)\b/i.test(d.slice(k + 1) || (list[i + 1] || {}).data || "") ? "\u2018" : "\u2019";
+      else out += c;
+      prev = out[out.length - 1];
+    }
+    if (out !== t.data) t.data = out;
+  });
+}
+// 설정을 바꿔 다시 그려도 보던 줄이 그대로 있게
+function keepLine(fn) {
+  const top = 130, find = () => [...document.querySelectorAll("#reader .tok[data-k]")].find(t => t.getBoundingClientRect().top >= top);
+  const t = window.scrollY > 40 ? find() : null, k = t && t.dataset.k, y = t && t.getBoundingClientRect().top;
+  fn();
+  const n = k && document.querySelector(`#reader .tok[data-k="${k}"]`);
+  if (n) window.scrollBy(0, n.getBoundingClientRect().top - y);
+}
 const ebFam = () => EB_FAMS.find(f => f[0] === settings.ebFam) || EB_FAMS[0];
 function loadEbFam(f) {
   if (!f[3] || document.getElementById("ebfam-" + f[0])) return;
   const l = document.createElement("link");
   l.rel = "stylesheet"; l.id = "ebfam-" + f[0];
   l.href = "https://fonts.googleapis.com/css2?family=" + f[3] + "&display=swap";
+  // 글씨체가 늦게 도착하면 줄 위치가 바뀌므로 필기를 다시 맞춤
+  l.onload = () => { const nm = (f[2].match(/"([^"]+)"/) || [])[1]; if (nm && document.fonts) document.fonts.load(`16px "${nm}"`).then(() => { if (EB.mode === "read" && !PEN.s) document.querySelectorAll("#reader article").forEach(drawInk); }).catch(() => {}); };
   document.head.appendChild(l);
 }
 function loadEbFamPreview() {   // 메뉴 미리보기용: 글꼴 이름 글자만 조금 받아 옴
@@ -937,16 +972,20 @@ function loadEbFamPreview() {   // 메뉴 미리보기용: 글꼴 이름 글자�
     document.head.appendChild(l);
   });
 }
+const FAM_FRONT = ["serif", "sans", "easy", "batang"];   // 앞에 보이는 4종, 나머지는 '더 보기'
+let famMore = false;
 function ebFamMenuHtml() {
-  const cur = ebFam()[0], cats = [...new Set(EB_FAMS.map(f => f[4]))];
-  return cats.map(c => `<div class="ebf-cat">${c}</div>` + EB_FAMS.filter(f => f[4] === c).map(f =>
-    `<button class="dd-opt ebf-opt ${f[0] === cur ? "on" : ""}" data-act="eb-fam-pick" data-f="${f[0]}" style="font-family:${f[2].replace(/"/g, "'")}">
-      <span>Aa ${f[1]}</span>${f[0] === cur ? "<small>✓</small>" : ""}</button>`).join("")).join("");
+  const cur = ebFam()[0], front = EB_FAMS.filter(f => FAM_FRONT.includes(f[0]) || f[0] === cur), rest = EB_FAMS.filter(f => !front.includes(f));
+  const opt = f => `<button class="dd-opt ebf-opt ${f[0] === cur ? "on" : ""}" data-act="eb-fam-pick" data-f="${f[0]}" style="font-family:${f[2].replace(/"/g, "'")}">
+      <span>Aa ${f[1]}</span>${f[0] === cur ? "<small>✓</small>" : ""}</button>`;
+  return front.map(opt).join("") + (famMore ? [...new Set(rest.map(f => f[4]))].map(c => `<div class="ebf-cat">${c}</div>` + rest.filter(f => f[4] === c).map(opt).join("")).join("")
+    : `<button class="dd-opt ebf-more" data-act="eb-fam-more">글씨체 더 보기 (${rest.length})</button>`);
 }
 function toggleEbFamMenu(open) {
   const box = $("#ebFamDD"); if (!box) return;
   const menu = box.querySelector(".dd-menu");
   open = open ?? !box.classList.contains("open");
+  if (open) famMore = false;
   box.classList.toggle("open", open);
   if (!open) { menu.hidden = true; return; }
   loadEbFamPreview();
@@ -1559,6 +1598,7 @@ function renderEbook() {
   const el = $("#view-ebook");
   if (!el) return;
   if (EB.mode === "read" && EB.book) return renderReader();
+  document.body.classList.remove("rd-new");
   const pos = ebPos(), q = EB.q.trim().toLowerCase(), filt = EB.filt || "all";
   const every = [...libBooks(), ...EB.myBooks];
   const all = every.filter(b => { const m = bookMeta(b);
@@ -1633,7 +1673,8 @@ function renderReader() {
   const shown = spread ? [EB.page, EB.page + 1].filter(n => n < total) : [EB.page];
   const lastShown = shown[shown.length - 1];
   const pct = Math.round((lastShown + 1) / total * 100);
-  const hide = EB.hasKo && koHidden();
+  const hide = EB.hasKo && koHidden(), old = isOldLook();
+  document.body.classList.toggle("rd-new", !old);
   const tools = [["pen", "펜"], ["hl", "형광펜"], ["ul", "밑줄"], ["eraser", "지우개"]];
   el.innerHTML = `
     <div class="eb-top ${spread ? "wide" : ""}">
@@ -1649,6 +1690,7 @@ function renderReader() {
       <div class="dd eb-fam-dd" id="ebFamDD"><button class="btn sm dd-btn eb-fam" data-act="eb-fam-menu" title="글씨체 고르기" style="font-family:${fam[2].replace(/"/g, "'")}">Aa ${fam[1]} <span class="dd-car">▾</span></button><div class="dd-menu ebf-menu" hidden></div></div>
       <button class="btn sm" data-act="eb-font" data-d="-1" title="글자 작게">A−</button>
       <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
+      <button class="btn sm ${old ? "on" : ""}" data-act="eb-look" title="예전 본문 모양으로 보기(예전에 쓴 필기가 제자리에 보여요)">예전 모양</button>
       <button class="btn sm" data-act="stop" title="정지">${ic("stop")}</button>
       ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">내보내기</button>` : ""}
     </div>
@@ -1659,10 +1701,10 @@ function renderReader() {
       <span class="muted pen-tip">펜(또는 마우스)으로 쓰고, 손가락으로 넘기기·스크롤 · 펜으로 단어를 톡 누르면 설명 창</span>
     </div>` : ""}
     ${settings.ebTools || ST.mode || ST.panel ? ST.barHtml() : ""}
-    <div class="eb-pages fam-${fam[0]} ${spread ? "spread" : ""} ${hide ? "hideko" : ""} ${EB.pen ? "penmode" : ""}" id="reader">
+    <div class="eb-pages ${old ? "look-old" : "look-new"} ${EB.book.mine ? "gap" : ""} fam-${fam[0]} ${spread ? "spread" : ""} ${hide ? "hideko" : ""} ${EB.pen ? "penmode" : ""}" id="reader">
       ${shown.map(n => { const [a, b] = EB.pages[n];
-        return `<article class="panel reader" lang="en" data-pg="${n}" style="font-size:${EB_FONTS[fi]}rem;font-family:${fam[2].replace(/"/g, "'")}">
-          ${EB.paras.slice(a, b).map((p, k) => `<p data-p="${a + k}" class="${HANGUL.test(p) && !/[A-Za-z]{2,}/.test(p) ? "kop" : ""}">${sentHtml(p)}</p>`).join("")}
+        return `<article class="panel reader ${old || !isVerse(EB.paras.slice(a, b)) ? "" : "verse"}" lang="en" data-pg="${n}" style="${old ? "font-size" : "--fsz"}:${EB_FONTS[fi]}rem;font-family:${fam[2].replace(/"/g, "'")}">
+          ${EB.paras.slice(a, b).map((p, k) => `<p data-p="${a + k}" class="${HANGUL.test(p) && !/[A-Za-z]{2,}/.test(p) ? "kop" : !old && isHead(p) ? "hd" : ""}">${sentHtml(p)}</p>`).join("")}
           <canvas class="ink"></canvas><div class="ink-note"></div>
           ${spread ? `<div class="pg-no">${n + 1}</div>` : ""}
         </article>`; }).join("")}
@@ -1676,6 +1718,7 @@ function renderReader() {
     </div>`;
   document.querySelectorAll("#reader article").forEach(art => {
     art.querySelectorAll("p[data-p]").forEach(p => p.querySelectorAll(".tok").forEach((t, i) => { t.dataset.k = p.dataset.p + ":" + i; }));
+    if (!old) art.querySelectorAll("p[data-p]").forEach(prettyMarks);
     applyHl(art); drawInk(art);
   });
   ST.afterRender();
@@ -1698,7 +1741,7 @@ function applyHl(art) {
   });
 }
 /* ===== 자유 필기 (글자 크기·화면 폭이 같을 때만 제자리) ===== */
-const inkKey = art => `${settings.ebFont ?? 2}${ebFam()[0] === "serif" ? "" : ":" + ebFam()[0]}|${EB.hasKo && koHidden() ? 1 : 0}|${art.dataset.pg}`;   // 글자 크기·해설 숨김에 따라 줄 위치가 달라지므로 따로 저장
+const inkKey = art => `${settings.ebFont ?? 2}${ebFam()[0] === "serif" ? "" : ":" + ebFam()[0]}${isOldLook() ? "" : (ebFam()[0] === "serif" ? ":serif" : "") + ":v2"}|${EB.hasKo && koHidden() ? 1 : 0}|${art.dataset.pg}`;   // 글자 크기·해설 숨김에 따라 줄 위치가 달라지므로 따로 저장
 function sizeCanvas(art) {
   const c = art.querySelector("canvas.ink"), dpr = window.devicePixelRatio || 1;
   const w = art.clientWidth, h = art.scrollHeight;
@@ -1722,9 +1765,9 @@ function drawInk(art) {
   let hidden = 0;
   for (const s of list) { if (Math.abs(s.w - w) / w > 0.03) { hidden++; continue; } strokePath(ctx, s, w / s.w); }
   const other = Object.entries((EB.ann && EB.ann.ink) || {}).filter(([k, v]) => k.split("|").pop() === art.dataset.pg && k !== inkKey(art) && v.length);
-  const desc = ([k]) => { const [f, h] = k.split("|"); const [sz, fm] = f.split(":"); const fn = (EB_FAMS.find(x => x[0] === (fm || "serif")) || EB_FAMS[0])[1].replace(" (기본)", ""); return `글자 크기 ${+sz + 1}단계·${fn}${h === "1" ? "·해설 숨김" : "·해설 보임"}`; };
+  const desc = ([k]) => { const [f, h] = k.split("|"); const [sz, fm, v] = f.split(":"); const fn = (EB_FAMS.find(x => x[0] === (fm || "serif")) || EB_FAMS[0])[1].replace(" (기본)", ""); return `${v ? "" : "예전 모양·"}글자 크기 ${+sz + 1}단계·${fn}${EB.hasKo ? h === "1" ? "·해설 숨김" : "·해설 보임" : ""}`; };
   const note = art.querySelector(".ink-note");
-  note.textContent = hidden || other.length ? `이 쪽의 필기 일부는 ${other.length ? [...new Set(other.map(desc))].join(", ") + " 상태에서" : "다른 화면 폭(가로/세로)에서"} 보여요` : "";
+  note.innerHTML = hidden || other.length ? `이 쪽의 필기 일부는 ${esc(other.length ? [...new Set(other.map(desc))].join(", ") + " 상태에서" : "다른 화면 폭(가로/세로)에서")} 보여요${!isOldLook() && other.some(([k]) => !k.includes(":v2|")) ? ` <button class="ink-old" data-act="eb-look">예전 모양으로 보기</button>` : ""}` : "";
 }
 
 /* ===== 펜 입력: 펜·마우스 = 쓰기, 손가락 = 스크롤·쪽 넘기기 ===== */
@@ -1886,6 +1929,7 @@ function setTab(tab, fromBack) {
   S.tab = tab;
   document.body.dataset.tab = tab;
   if (tab !== "home") document.body.classList.remove("hq-on");
+  if (tab !== "ebook") document.body.classList.remove("rd-new");
   TTS.stop();
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab || b.dataset.also === tab));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "view-" + tab));
@@ -1940,8 +1984,10 @@ document.addEventListener("click", ev => {
     case "eb-prev": ebGo(EB.page - 1); break;
     case "eb-next": ebGo(EB.page + 1); break;
     case "eb-fam-menu": toggleEbFamMenu(); break;
-    case "eb-fam-pick": settings.ebFam = d.f; saveSettings(); renderReader(); break;
-    case "eb-font": settings.ebFont = Math.min(Math.max((settings.ebFont ?? 2) + (+d.d), 0), EB_FONTS.length - 1); saveSettings(); renderReader(); break;
+    case "eb-fam-pick": settings.ebFam = d.f; saveSettings(); keepLine(renderReader); break;
+    case "eb-fam-more": { famMore = true; const m = $("#ebFamDD .dd-menu"); if (m) m.innerHTML = ebFamMenuHtml(); break; }
+    case "eb-look": settings.ebLook = isOldLook() ? "new" : "old"; saveSettings(); keepLine(renderReader); toast(isOldLook() ? "예전 모양으로 바꿨어요" : "새 모양으로 바꿨어요"); break;
+    case "eb-font": settings.ebFont = Math.min(Math.max((settings.ebFont ?? 2) + (+d.d), 0), EB_FONTS.length - 1); saveSettings(); keepLine(renderReader); break;
     case "cam-shot": camInput("shot").click(); break;
     case "cam-pick": camInput("pick").click(); break;
     case "cam-move": { const i = +d.i, j = i + (+d.d); if (CAM.shots[j]) { [CAM.shots[i], CAM.shots[j]] = [CAM.shots[j], CAM.shots[i]]; camThumbs(); } break; }
