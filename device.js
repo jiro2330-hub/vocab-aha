@@ -34,25 +34,25 @@
 
   /* ───── 미리보기 창 ───── */
   const DEV = {
-    phone:  { name: "📱 휴대폰",       w: 390,  h: 844,  dev: "phone" },
-    tabP:   { name: "📱 태블릿 세로",  w: 820,  h: 1180, dev: "tablet" },
-    tabL:   { name: "📱 태블릿 가로",  w: 1180, h: 820,  dev: "tablet" },
-    pc:     { name: "💻 PC",           w: 1440, h: 900,  dev: "pc" },
+    phone:  { name: "휴대폰",       w: 390,  h: 844,  dev: "phone" },
+    tabP:   { name: "태블릿 세로",  w: 820,  h: 1180, dev: "tablet" },
+    tabL:   { name: "태블릿 가로",  w: 1180, h: 820,  dev: "tablet" },
+    pc:     { name: "PC",           w: 1440, h: 900,  dev: "pc" },
   };
   const css = `
-  #devPv{position:fixed;inset:0;z-index:200;background:#2b2b40;display:none;flex-direction:column}
+  #devPv{position:fixed;inset:0;z-index:200;background:#111318;display:none;flex-direction:column}
   #devPv.on{display:flex}
-  #devPv .pv-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;background:#1f1f30}
-  #devPv .pv-bar button,#devPv .pv-bar a{border:0;border-radius:10px;padding:7px 12px;background:#3a3a55;color:#fff;
+  #devPv .pv-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;background:#1b1e25}
+  #devPv .pv-bar button,#devPv .pv-bar a{border:0;border-radius:10px;padding:7px 12px;background:#2c313b;color:#fff;
     font-size:.625rem;font-weight:700;cursor:pointer;text-decoration:none;font-family:inherit}
-  #devPv .pv-bar button.on{background:#5b5bd6}
-  #devPv .pv-bar .pv-x{margin-left:auto;background:#ff7a59}
+  #devPv .pv-bar button.on{background:#3d3aa8}
+  #devPv .pv-bar .pv-x{margin-left:auto;background:#2c313b}
   #devPv .pv-size{color:#c9c9e0;font-size:.5625rem;margin-left:4px}
   #devPv .pv-stage{flex:1;display:flex;gap:18px;align-items:flex-start;justify-content:center;padding:14px;overflow:hidden}
   #devPv .pv-cell{display:flex;flex-direction:column;align-items:center;gap:6px}
   #devPv .pv-cap{color:#e6e6f5;font-size:.5625rem;font-weight:700}
   #devPv .pv-box{position:relative;overflow:hidden;background:#fff;border-radius:14px;box-shadow:0 0 0 6px #111,0 8px 30px rgba(0,0,0,.5)}
-  #devPv iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff9f0}
+  #devPv iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#f5f6f8}
   .pv-open{display:block;width:100%;margin-top:8px;border:1px solid var(--line);background:#fff;border-radius:10px;
     padding:8px 10px;font-size:.625rem;font-weight:700;cursor:pointer;text-align:left}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
@@ -64,10 +64,10 @@
       <button data-pv="tabP">${DEV.tabP.name}</button>
       <button data-pv="tabL">${DEV.tabL.name}</button>
       <button data-pv="pc">${DEV.pc.name}</button>
-      <button data-pv="all">🧩 세 가지 나란히</button>
+      <button data-pv="all">세 가지 나란히</button>
       <span class="pv-size" id="pvSize"></span>
-      <button data-pv="reload" title="미리보기 새로 고침">🔄</button>
-      <button class="pv-x" data-pv="close">✕ 닫기</button>
+      <button data-pv="reload" title="미리보기 새로 고침">새로 고침</button>
+      <button class="pv-x" data-pv="close">닫기</button>
     </div><div class="pv-stage" id="pvStage"></div>`;
   document.body.appendChild(box);
 
@@ -114,7 +114,7 @@
   if (settings) {
     const btn = document.createElement("button");
     btn.className = "pv-open"; btn.type = "button";
-    btn.textContent = "📱 화면 미리보기 (휴대폰 · 태블릿 · PC)";
+    btn.textContent = "화면 미리보기 (휴대폰 · 태블릿 · PC)";
     btn.addEventListener("click", (e) => { e.stopPropagation(); settings.classList.remove("on"); open(); });
     settings.appendChild(btn);
   }

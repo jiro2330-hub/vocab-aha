@@ -1,6 +1,6 @@
 // 영단어 아하! — 오프라인 저장(서비스 워커). _build/build_pwa.py 가 만든 파일이에요. 직접 고치지 마세요.
-const CACHE = "aha-20261220-0321";
-const PRECACHE = ["classics/library.js", "./", "index.html", "app.js", "home.js", "words.js", "ebstudy.js", "device.js", "manifest.webmanifest", "credits.html", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "data/cats.js", "data/clean-words.js", "data/detail-files.js", "data/en-00.js", "data/en-01.js", "data/en-02.js", "data/en-03.js", "data/en-04.js", "data/en-05.js", "data/en-06.js", "data/en-07.js", "data/en-08.js", "data/en-09.js", "data/index.js", "data/ko-001.js", "data/ko-002.js", "data/ko-003.js", "data/ko-004.js", "data/ko-files.js", "data/levels.js", "data/lite.js", "data/pos.js"];
+const CACHE = "aha-20261224-0705";
+const PRECACHE = ["classics/library.js", "classics/meta.js", "fonts/aha-sans.woff2", "fonts/literata-400.woff2", "fonts/literata-600.woff2", "./", "index.html", "app.js", "home.js", "words.js", "ebstudy.js", "device.js", "manifest.webmanifest", "credits.html", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "data/cats.js", "data/clean-words.js", "data/detail-files.js", "data/en-00.js", "data/en-01.js", "data/en-02.js", "data/en-03.js", "data/en-04.js", "data/en-05.js", "data/en-06.js", "data/en-07.js", "data/en-08.js", "data/en-09.js", "data/index.js", "data/ko-001.js", "data/ko-002.js", "data/ko-003.js", "data/ko-004.js", "data/ko-files.js", "data/levels.js", "data/lite.js", "data/pos.js"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));

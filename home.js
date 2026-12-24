@@ -173,7 +173,7 @@ const Home = (function () {
   }
 
   /* ---------- 화면 상태 ---------- */
-  const V = { mode: "home", q: null, picked: null, typed: "", result: null, t0: 0, teaser: null };
+  const V = { mode: "home", q: null, picked: null, typed: "", result: null, t0: 0, moving: false };
 
   function streak() {
     let n = 0, ts = Date.now();
@@ -216,6 +216,7 @@ const Home = (function () {
     const el = $("#view-home");
     if (!el) return;
     if (!VOCAB.lite) { el.innerHTML = `<div class="panel empty">단어 불러오는 중…</div>`; return; }
+    document.body.classList.toggle("hq-on", V.mode === "q");
     if (V.mode === "tut" || needTut()) return Tut.render();
     const s = ensureSet();
     if (s.items.some(w => !hd(w)) || s.retry.some(w => !hd(w))) { el.innerHTML = `<div class="panel empty">오늘의 단어 준비 중…</div>`; prepare().then(render); return; }
@@ -228,59 +229,64 @@ const Home = (function () {
     const s = H.set;
     return s.items.find(w => s.kinds[w] === "n" && !s.done[w]) || null;
   }
+  // 오늘 단어를 소개하는 한 줄: 원래 뜻을 확실히 알면 그 이야기로, 아니면 예문으로. 답이 새는 것은 쓰지 않음
+  const ORIGIN = /^[A-Za-z'-]+[은는]\s*(?:옛\s|고대\s|중세\s)?[가-힣]*어\s*'([^']{1,12})'/;
+  function originOf(w, d) {
+    const a = d.aha || "", m = a.match(ORIGIN);
+    if (!m || /확실|추정|설이|아마|여러 설/.test(a)) return null;
+    const o = m[1].trim(), q = d.q.replace(/\([^)]*\)/g, "");
+    if (/[A-Za-z~…]/.test(o)) return null;
+    for (let i = 0; i < o.length - 1; i++) { const p = o.slice(i, i + 2); if (/^[가-힣]{2}$/.test(p) && q.includes(p)) return null; }
+    if (o.length === 1 && q.includes(o)) return null;
+    return o;
+  }
+  const hasBatchim = t => { const c = t.charCodeAt(t.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 > 0; };
+  function hookHtml(w, d) {
+    const o = originOf(w, d);
+    if (o) return `원래 뜻은 <b>‘${esc(o)}’</b>${hasBatchim(o) ? "이었어요" : "였어요"}.<br>지금은 무슨 뜻일까요?`;
+    const ex = d.cz && d.ex[0] && d.ex[0][0].length <= 60 ? d.ex[0][0] : "";
+    return ex ? `<span class="quote" lang="en">${esc(ex)}</span>여기서 무슨 뜻일까요?` : `무슨 뜻일까요?`;
+  }
+  function teaserQ(tw) {
+    // 보기를 오늘 세트에 저장 — 다시 열어도 같은 보기(새로 열어서 보기를 바꿔 보는 일 방지)
+    let tq = H.set.tz && H.set.tz.w === tw && H.set.tz.v === 2 ? H.set.tz : null;
+    if (!tq) { tq = makeQ(tw); tq.v = 2; H.set.tz = tq; save(); }
+    return tq;
+  }
   function homeHtml() {
     const s = H.set, total = s.items.length, doneN = s.items.filter(w => s.done[w]).length, left = queue().length;
-    const st = streak();
-    const dots = s.items.map(w => `<i class="hd-dot ${s.done[w] ? "ok" : s.kinds[w] === "r" ? "rev" : "new"}" aria-hidden="true"></i>`).join("");
-    // 오늘의 아하(맞혀 보기): 첫 새 단어 — 정답을 미리 보여 주지 않고 먼저 맞혀 보게 함
-    const tw = teaserWord();
-    let teaser = "";
-    if (tw && hd(tw)) {
-      if (!V.teaser || V.teaser.w !== tw) {
-        // 보기를 오늘 세트에 저장 — 다시 열어도 같은 보기(새로 열어서 보기를 바꿔 보는 일 방지)
-        let tq = H.set.tz && H.set.tz.w === tw && H.set.tz.v === 2 ? H.set.tz : null;   // v2: 보기 고르는 규칙 바꾼 뒤 새로 만듦
-        if (!tq) { tq = makeQ(tw); tq.v = 2; H.set.tz = tq; save(); }
-        V.teaser = { w: tw, q: tq, picked: null };
-      }
-      const T = V.teaser, d = hd(tw), sc = d.sc;
-      teaser = `<section class="hd-card hd-teaser" aria-label="오늘의 아하 맞혀 보기">
-        <div class="hd-kicker">💡 오늘의 아하 · 맞혀 보세요</div>
-        <div class="hd-tw"><span class="hd-em" aria-hidden="true">${esc(em1(sc && sc[0]))}</span>
-          <span><b class="en-font">${esc(tw)}</b> <button class="hd-say" data-say="${esc(tw)}" aria-label="${esc(tw)} 발음 듣기">🔊</button><br><small>${esc(d.pos)} · 무슨 뜻일까요?</small></span></div>
-        <div class="hd-choices">${T.q.choices.map((c, i) => `<button data-h="tz" data-i="${i}">${esc(c)}</button>`).join("")}</div>
-      </section>`;
-    }
+    const st = streak(), revLeft = s.items.filter(w => s.kinds[w] === "r" && !s.done[w]).length;
+    const tw = teaserWord(), fin = finished();
+    // 한 화면에 진한 버튼은 하나: 다음 단어 카드 안의 버튼이 곧 시작 버튼
+    let main;
+    if (!total) main = `<section class="hd-card hd-word"><small>오늘</small><div class="w" style="font-size:1.75rem">쉬어 가는 날이에요</div><p>복습할 단어가 없어요. 책을 읽거나 새 단어를 찾아보세요.</p></section>`;
+    else if (fin) main = `<section class="hd-card hd-word"><small>오늘</small><div class="w" style="font-size:1.75rem">${total}개 다 했어요</div><p>내일 복습할 단어는 ${dueTomorrow()}개예요.</p><button class="hd-start soft" data-h="summary">오늘 기록 보기</button></section>`;
+    else if (tw && hd(tw)) main = `<section class="hd-card hd-word" aria-label="다음 단어"><small>다음 단어</small><div class="w" lang="en">${esc(tw)}</div><p>${hookHtml(tw, hd(tw))}</p><button class="hd-start" data-h="tstart">맞혀 보기</button></section>`;
+    else main = `<section class="hd-card hd-word"><small>${revLeft ? "복습" : "한 번 더"}</small><div class="w" style="font-size:1.75rem">${left}개 남았어요</div><p>${revLeft ? "잊기 직전에 다시 보면 오래 남아요." : "아까 헷갈린 단어를 한 번 더 봐요."}</p><button class="hd-start" data-h="start">이어서 하기</button></section>`;
     const yh = H.hist[dayKey(addDays(Date.now(), -1))];
-    const yWrong = yh && yh.wrong ? yh.wrong.filter(w => s.items.includes(w) && !s.done[w]).slice(0, 2) : [];
-    const tutLine = H.tut === "migrated" && !H.tutLineX ? `<p class="hd-pers hd-tutline"><button class="linkbtn" data-h="t-again">✨ 새 홈 둘러보기</button><button class="linkbtn" data-h="t-linex" aria-label="닫기">✕</button></p>` : "";
-    const pers = tutLine + (yWrong.length ? `<p class="hd-pers">👀 어제 헷갈린 <b class="en-font">${yWrong.map(esc).join(" · ")}</b> 다시 볼까요?</p>` : "");
-    const ebc = ebCard();
+    const yWrong = yh && yh.wrong ? yh.wrong.filter(w => s.items.includes(w) && !s.done[w]).slice(0, 3) : [];
+    const tutLine = H.tut === "migrated" && !H.tutLineX ? `<div class="hd-tutline"><button class="linkbtn" data-h="t-again">새 홈 둘러보기</button><button class="linkbtn" data-h="t-linex" aria-label="닫기">${ic("x")}</button></div>` : "";
+    const lines = ebCard() + (yWrong.length && !fin ? `<button class="hd-line" data-h="start">${ic("edit")}<span><b>어제 헷갈린 단어 ${yWrong.length}개</b><small lang="en">${yWrong.map(esc).join(", ")}</small></span>${ic("next")}</button>` : "");
     const lvl = LEVELS.find(x => x.k === H.level) || LEVELS[1];
     const lvLeft = levelLeft(H.level);
     const nextLv = lvLeft > 0 && lvLeft <= H.newN * 7 ? `<p class="hd-note">'${esc(lvl.t)}' 새 단어가 ${lvLeft}개 남았어요. 다 보면 다음 단계 단어가 이어서 나와요.</p>` : "";
     const wk = week();
-    let btn;
-    if (!total) btn = `<button class="hd-start" disabled>오늘은 복습할 단어가 없어요</button>`;
-    else if (finished()) btn = `<button class="hd-start done" data-h="summary">✓ 오늘 완료 · 내일 또 만나요</button>`;
-    else if (doneN > 0) btn = `<button class="hd-start" data-h="start">▶ 이어서 하기 · ${left}개 남음</button>`;
-    else btn = `<button class="hd-start" data-h="start">▶ 시작하기 · ${total}개 · 약 ${estMin(total)}분</button>`;
     return `<div class="hd">
-      <div class="hd-top"><b>오늘의 학습</b><span>${H.plan ? `<small class="hd-plan-t">⏰ ${fmtT(H.plan)}</small> ` : ""}<span class="hd-streak" aria-label="${st}일 연속 학습">🔥 ${st}일</span></span></div>
-      ${teaser}
-      <div class="hd-prog"><div class="hd-dots">${dots}</div><span>${doneN} / ${total}</span></div>
-      <p class="hd-legend"><i class="hd-dot rev"></i>복습 ${s.items.filter(w => s.kinds[w] === "r").length} <i class="hd-dot new"></i>새 단어 ${s.items.filter(w => s.kinds[w] === "n").length} <i class="hd-dot ok"></i>끝${s.overdue ? ` · 밀린 복습 ${s.overdue}개는 내일 이어서` : ""}</p>
-      ${pers}
-      ${ebc}
-      <div class="hd-start-wrap">${btn}</div>
+      ${tutLine}
+      <div class="hd-prog"><b>오늘 ${doneN} / ${total}</b><div class="hd-track"><i style="width:${total ? Math.round(doneN / total * 100) : 0}%"></i></div><small>${fin ? "완료" : total ? `약 ${estMin(left)}분 남음` : ""}</small></div>
+      ${main}
+      ${lines}
+      ${s.overdue ? `<p class="hd-note">밀린 복습 ${s.overdue}개는 내일부터 나눠서 나와요.</p>` : ""}
       <section class="hd-card hd-more">
-        <div class="hd-row"><span>🃏 모은 아하 카드</span><b>${collected()}장</b></div>
-        <div class="hd-row"><span>🧠 외운 단어 <small>(복습 4단계 이상)</small></span><b>${Object.keys(srs).filter(w => srs[w].b >= 4).length}개</b></div>
-        <div class="hd-week" aria-label="이번 주 기록">${wk.map(x => `<div class="${x.fin ? "fin" : ""} ${x.today ? "today" : ""}"><i>${x.fin ? "✓" : x.n ? "·" : ""}</i><small>${x.d}</small></div>`).join("")}</div>
+        <div class="hd-row"><b>이번 주</b><span class="hd-streak">${st ? `${st}일째 이어 가는 중` : "오늘부터 시작해요"}</span></div>
+        <div class="hd-week" aria-label="이번 주 기록">${wk.map(x => `<div class="${x.fin ? "fin" : ""} ${x.today ? "today" : ""}"><i>${x.fin ? ic("check") : ""}</i><small>${x.d}</small></div>`).join("")}</div>
+        <div class="hd-row" style="margin-top:14px"><span>외운 단어 <small>네 칸이 다 찬 단어</small></span><b>${new Set([...Object.keys(srs).filter(w => srs[w].b >= 4), ...Object.keys(wb).filter(w => wb[w].known)]).size}개</b></div>
+        <div class="hd-row"><span>익히는 중</span><b>${Object.keys(srs).filter(w => srs[w].b > 0 && srs[w].b < 4).length}개</b></div>
       </section>
-      <details class="hd-card hd-set"><summary>⚙️ 학습 설정 · ${esc(lvl.t)} · 새 단어 ${H.newN}개</summary>
+      <details class="hd-card hd-set"><summary>학습 설정 <span style="color:var(--sub);font-weight:400">${esc(lvl.t)} · 새 단어 ${H.newN}개${H.plan ? " · " + fmtT(H.plan) : ""}</span></summary>
         <div class="hd-opt"><span>수준</span>${LEVELS.map(L => `<button class="chip ${H.level === L.k ? "on" : ""}" data-h="lv" data-v="${L.k}">${L.t}</button>`).join("")}</div>
         <div class="hd-opt"><span>하루 새 단어</span>${NEW_OPTS.map(n => `<button class="chip ${H.newN === n ? "on" : ""}" data-h="nn" data-v="${n}">${n}개</button>`).join("")}</div>
-        <div class="hd-opt"><span>⏰ 매일 공부 시간 알림</span></div>${planHtml(true)}
+        <div class="hd-opt"><span>매일 공부 시간 알림</span></div>${planHtml(true)}
         <p class="hd-note">바꾼 설정은 내일 세트부터 적용돼요.${doneN === 0 ? ` <button class="linkbtn" data-h="rebuild">오늘 세트에 바로 적용</button>` : ""}</p>
       </details>
       ${nextLv}
@@ -294,7 +300,7 @@ const Home = (function () {
       const meta = (typeof libBooks === "function" ? libBooks() : []).find(b => b.id === id) || ((EB && EB.myBooks) || []).find(b => b.id === id);
       if (!meta) return "";
       const pct = p.total ? Math.round((p.page + 1) / p.total * 100) : 0;
-      return `<button class="hd-card hd-eb" data-h="eb" data-v="${esc(id)}"><span aria-hidden="true">📚</span><span><small>이어 읽기</small><br><b>${esc(meta.title)}</b></span><span class="hd-pct">${pct}%</span></button>`;
+      return `<button class="hd-line" data-h="eb" data-v="${esc(id)}">${ic("book")}<span><b>${esc(meta.title)}</b><small>이어 읽기 ${pct}%</small></span>${ic("next")}</button>`;
     } catch (e) { return ""; }
   }
 
@@ -304,9 +310,9 @@ const Home = (function () {
   function planHtml(inSettings) {
     const sel = H.plan;
     return `<div class="hd-plan">
-      ${inSettings ? "" : `<b>⏰ 매일 언제 할까요?</b><p class="hd-note">시간을 정해 두면 잊지 않고 하기 쉬워요. 밤 10시 이후는 잠을 방해할 수 있어 넣지 않았어요.</p>`}
+      ${inSettings ? "" : `<b>매일 언제 할까요?</b><p class="hd-note">시간을 정해 두면 잊지 않고 하기 쉬워요. 밤 10시 이후는 잠을 방해할 수 있어 넣지 않았어요.</p>`}
       <div class="hd-opt">${PLAN_T.map(t => `<button class="chip ${sel === t ? "on" : ""}" data-h="plan" data-v="${t}">${fmtT(t)}</button>`).join("")}</div>
-      ${sel ? `<p class="hd-note">매일 <b>${fmtT(sel)}</b>에 하기로 했어요. <a class="btn sm" href="data/ics/aha-${sel}.ics" target="_blank" rel="noopener">📅 캘린더에 매일 알림 넣기</a></p>
+      ${sel ? `<p class="hd-note">매일 <b>${fmtT(sel)}</b>에 하기로 했어요. <a class="btn sm" href="data/ics/aha-${sel}.ics" target="_blank" rel="noopener">${ic("bell")}캘린더에 매일 알림 넣기</a></p>
         <p class="hd-note">아이폰: 열리면 <b>추가</b>를 누르세요. 알림을 끄려면 캘린더에서 그 일정을 지우면 돼요.</p>` : ""}
       ${inSettings ? (sel ? `<button class="linkbtn" data-h="plan" data-v="">시간 정하지 않기</button>` : "") : `<button class="linkbtn" data-h="t-ask" data-v="plan">${sel ? "닫기" : "나중에"}</button>`}
     </div>`;
@@ -316,7 +322,7 @@ const Home = (function () {
     const fins = Object.values(H.hist).filter(h => h.fin).length;
     if (V.planOpen || (fins >= 2 && !H.plan && !asked("plan") && !(H.ask && H.ask.planDone))) { V.planOpen = true; return `<section class="hd-card tu-ask">${planHtml(false)}</section>`; }
     let lastBk = 0; try { lastBk = +localStorage.getItem("vocab.backup.last") || 0; } catch (e) {}
-    if ((Object.keys(srs).length >= 30 || fins >= 7) && !lastBk && !asked("backup")) return `<section class="hd-card tu-ask"><b>💾 기록을 파일로 한 번 저장해 둘까요?</b>
+    if ((Object.keys(srs).length >= 30 || fins >= 7) && !lastBk && !asked("backup")) return `<section class="hd-card tu-ask"><b>기록을 파일로 한 번 저장해 둘까요?</b>
       <p class="hd-note">폰을 바꾸거나 사파리 기록을 지워도, 이 파일로 단어장·복습 단계를 그대로 되살릴 수 있어요.</p>
       <div class="hq-acts"><button class="btn" data-act="bkExport">기록 내보내기</button><button class="btn ghost" data-h="t-ask" data-v="backup">나중에</button></div></section>`;
     return "";
@@ -328,55 +334,62 @@ const Home = (function () {
     if (!qu.length) { finish(); return; }
     const w = qu[0], retry = !!H.set.done[w];
     V.q = makeQ(w, retry); V.picked = null; V.typed = ""; V.result = null; V.mode = "q"; V.t0 = Date.now();
-    renderQ();
+    window.scrollTo(0, 0); renderQ();
     if (V.q.type === "listen") TTS.speak(w);   // 아이폰은 누른 순간에만 소리를 냄 — 바로 재생
   }
+  const UPT = { cloze: "두 칸 찼어요. 이제 문장 속에서 찾아요", type: "세 칸 찼어요. 이제 직접 써 봐요", listen: "외운 단어예요. 이제 듣고 알아들어 봐요" };
+  const LAB = { mean: "뜻 고르기", cloze: "빈칸 채우기", type: "영어로 쓰기", listen: "듣고 뜻 고르기" };
+  const qTop = (pct, right, quit) => `<div class="hq-top"><button class="hq-x" data-h="${quit}" aria-label="그만하기">${ic("x")}</button><div class="hq-bar"><i style="width:${pct}%"></i></div><small>${right}</small></div>`;
+  const sayBtn = (w, t) => `<button class="icon-btn" data-say="${esc(w)}" aria-label="${t || "발음 듣기"}">${ic("vol")}</button>`;
+  function promptHtml(q, d) {
+    if (q.type === "type") return `<div class="hq-prompt"><small>${esc(d.pos)}</small><div class="hq-mean">${esc(d.q)}</div><div class="hq-hint" aria-label="첫 글자 ${esc(q.w[0])}, ${q.w.length}글자">${esc(q.hint)}</div></div>`;
+    if (q.type === "cloze") return `<div class="hq-prompt"><div class="hq-sent" lang="en">${esc(q.sent)}</div><div class="hq-sent-ko">빈칸에 들어갈 단어는?</div></div>`;
+    if (q.type === "listen") return `<div class="hq-prompt"><button class="hq-listen" data-say="${esc(q.w)}" aria-label="다시 듣기">${ic("vol")}<small>다시 듣기</small></button></div>`;
+    return `<div class="hq-prompt"><div class="hq-word ${q.w.length > 11 ? "long" : ""}" lang="en">${esc(q.w)}</div><small>${esc(d.pos)}${sayBtn(q.w)}</small></div>`;
+  }
+  const choicesHtml = (q, h) => `<div class="hd-choices">${q.choices.map((c, i) => `<button data-h="${h}" data-i="${i}">${esc(c)}</button>`).join("")}</div>`;
+  // 아하 설명을 '제목 한 줄 + 설명'으로: dis(나쁜) + aster(별) 꼴이면 조각을, 원래 뜻이 있으면 그 뜻을 제목으로
+  function storyHtml(d, w) {
+    const a = d.aha || ""; let head = "", body = a, m;
+    if ((m = a.match(/^[A-Za-z'-]+\s*=\s*([^.]*?\([^.]*\)[^.]*?)\.\s*([\s\S]*)$/)) && m[1].includes("+") && m[1].length < 60) {
+      head = esc(m[1]).replace(/([A-Za-z'-]+)\s*\(([^)]*)\)/g, "<b>$1</b> $2").replace(/\+\s*([A-Za-z'-]+)(?=\s*(\+|$))/g, "+ <b>$1</b>"); body = m[2] || a;
+    } else { const o = originOf(w, d); if (o) head = `원래 뜻은 <b>‘${esc(o)}’</b>`; }
+    const ex = d.ex && d.ex[0];
+    return `<section class="hd-card hq-story" data-ctx="">${head ? `<h4>${head}</h4>` : ""}${body ? `<p>${rich(body, w)}</p>` : ""}
+      ${ex ? `<div class="hq-ex" lang="en">${rich(ex[0], w)}<small lang="ko">${esc(ex[1])}</small></div>` : ""}
+      <button class="linkbtn" data-h="detail">자세히 보기${ic("next")}</button></section>`;
+  }
+  // 답한 뒤 화면. b = 지금 단계(찬 칸)
+  function resultHtml(q, d, res, b, extra) {
+    const sc = d.sc || [], full = sc[0] || "";
+    const v = res === "ok" ? `<div class="hq-verdict ok">${ic("check")}맞았어요</div>` : res === "idk" ? `<div class="hq-verdict idk">괜찮아요. 지금 알면 돼요</div>` : `<div class="hq-verdict no">아쉬워요</div>`;
+    return `<div class="hq-res" role="status">${ring(b, full.split(" ").length > 2 ? em1(full) : esc(full.replace(/\s/g, "") || q.w[0]), "l")}
+      ${v}<div class="w" lang="en">${esc(q.w)}</div><div class="m"><span>${esc(d.q)}</span>${sayBtn(q.w)}</div>${extra || ""}</div>
+      ${storyHtml(d, q.w)}`;
+  }
+  const foot = html => `<div class="hq-foot"><div>${html}</div></div>`;
   function renderQ() {
     const el = $("#view-home"), q = V.q, d = hd(q.w), s = H.set;
+    document.body.classList.add("hq-on");
     const total = q.retry ? s.retry.length : s.items.length, at = (q.retry ? Object.keys(s.retryDone).length : s.items.filter(w => s.done[w]).length) + (V.result ? 0 : 1);
-    const lab = { mean: "뜻 고르기", cloze: "빈칸 채우기", type: "영어로 쓰기", listen: "듣고 뜻 고르기" }[q.type];
-    const up = { cloze: "🆙 2단계 — 이제 문장 속에서 찾아요", type: "🆙 3단계 — 이제 직접 써 봐요", listen: "🆙 5단계 — 이제 듣고 알아들어요" }[q.type];
-    const showUp = up && !q.retry && !(H.seenUp || {})[q.type];
-    let body;
-    if (q.type === "type") {
-      body = `<div class="hq-prompt"><small>${esc(d.pos)}</small><div class="hq-mean">${esc(d.q)}</div><div class="hq-hint en-font" aria-label="첫 글자 ${esc(q.w[0])}, ${q.w.length}글자">${esc(q.hint)}</div></div>
-        <form class="hq-type" data-h-form="1"><input id="hqIn" class="en-font" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(V.typed)}" ${V.result ? "disabled" : ""} aria-label="영어 단어 쓰기"><button class="btn" ${V.result ? "disabled" : ""}>확인</button></form>`;
-    } else {
-      const head = q.type === "cloze"
-        ? `<div class="hq-sent en-font">${esc(q.sent)}</div>${V.result ? `<div class="hq-sent-ko">${esc(q.sentKo)}</div>` : `<div class="hq-sent-ko">빈칸에 들어갈 단어는?</div>`}`
-        : q.type === "listen"
-          ? `<button class="hq-listen" data-say="${esc(q.w)}" aria-label="다시 듣기">🔊<small>다시 듣기</small></button>`
-          : `<div class="hq-word en-font">${esc(q.w)} <button class="hd-say" data-say="${esc(q.w)}" aria-label="발음 듣기">🔊</button></div><small>${esc(d.pos)}</small>`;
-      body = `<div class="hq-prompt">${head}</div>
-        <div class="hd-choices big ${q.type === "cloze" ? "en-font" : ""}">${q.choices.map((c, i) => {
-          const cls = V.result ? (i === q.ans ? "right" : i === V.picked ? "wrong" : "") : "";
-          return `<button data-h="pick" data-i="${i}" ${V.result ? "disabled" : ""} class="${cls}">${esc(c)}</button>`; }).join("")}</div>
-        ${V.result ? "" : `<button class="hq-idk" data-h="idk">🤔 몰라요</button>`}`;
+    const top = qTop(Math.round((V.result ? at : at - 1) / total * 100), `${q.retry ? "한 번 더 " : ""}${Math.max(1, Math.min(at, total))} / ${total}`, "quit");
+    if (V.result) {
+      const ok = V.result === "ok", canConf = ok && !q.retry && q.type !== "type";
+      const b = canConf && V.prev !== undefined ? ((V.prev || {}).b || 0) : box(q.w);
+      const extra = V.result !== "no" ? "" : q.type === "type" ? `<div class="hq-yours">내가 쓴 답: ${esc(V.typed)}</div>` : V.picked != null ? `<div class="hq-yours">내가 고른 답: ${esc(q.choices[V.picked])}</div>` : "";
+      el.innerHTML = `<div class="hq">${top}${resultHtml(q, d, V.result, b, extra)}</div>` + foot(canConf
+        ? `<button class="g" data-h="conf" data-v="1">찍었어요</button><button class="wide" data-h="conf" data-v="2">확실했어요</button>`
+        : `<button data-h="next">다음</button>`);
+      window.scrollTo(0, 0);
+      return;
     }
-    el.innerHTML = `<div class="hq">
-      <div class="hq-top"><button class="linkbtn" data-h="quit">✕ 그만하기</button><span>${q.retry ? "다시 한 번 · " : ""}${lab}</span><span>${Math.max(1, Math.min(at, total))} / ${total}</span></div>
-      <div class="hq-bar"><i style="width:${Math.round((V.result ? at : at - 1) / total * 100)}%"></i></div>
-      ${showUp ? `<div class="hq-up">${up}</div>` : ""}
-      ${body}
-      ${V.result ? fbHtml() : ""}
-    </div>`;
-    if (q.type === "type" && !V.result) { const i = $("#hqIn"); if (i) setTimeout(() => i.focus(), 30); }
-    if (V.result) { const f = $(".hq-fb"); if (f) f.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
-  }
-  function fbHtml() {
-    const q = V.q, d = hd(q.w), ok = V.result === "ok", ex = d.ex && d.ex[0];
-    const acts = ok && !q.retry && q.type !== "type"
-      ? `<button class="btn" data-h="conf" data-v="2">✓ 확실했어요</button><button class="btn ghost" data-h="conf" data-v="1">🎲 찍었어요</button>`
-      : `<button class="btn" data-h="next">다음 ▶</button>`;
-    return `<div class="hq-fb ${ok ? "ok" : "no"}" role="status">
-      <div class="hq-verdict">${ok ? "⭕ 맞았어요" : V.result === "idk" ? "🌱 지금 알면 돼요" : "❌ 아쉬워요"}</div>
-      <div class="hq-ans"><span class="hd-em" aria-hidden="true">${esc(em1(d.sc && d.sc[0]))}</span><b class="en-font">${esc(q.w)}</b> <button class="hd-say" data-say="${esc(q.w)}" aria-label="발음 듣기">🔊</button> <span>${esc(d.q)}</span></div>
-      ${!ok && q.type === "type" && V.typed ? `<div class="hq-yours">내가 쓴 답: <span class="en-font">${esc(V.typed)}</span></div>` : ""}
-      ${d.aha ? `<div class="hq-aha" data-ctx=""><b>💡 아하!</b> ${rich(d.aha, q.w)}</div>` : ""}
-      ${ex && q.type !== "cloze" ? `<div class="hq-ex" data-ctx=""><span class="en-font">${rich(ex[0], q.w)}</span><small>${esc(ex[1])}</small></div>` : ""}
-      <div class="hq-acts">${acts}</div>
-      <button class="linkbtn hq-more" data-h="detail">자세히 보기</button>
-    </div>`;
+    const showUp = UPT[q.type] && !q.retry && !(H.seenUp || {})[q.type];
+    el.innerHTML = `<div class="hq">${top}
+      ${showUp ? `<div class="hq-up">${UPT[q.type]}</div>` : `<div class="hq-lab">${LAB[q.type]}</div>`}
+      ${promptHtml(q, d)}
+      ${q.type === "type" ? `<form class="hq-type" data-h-form="1"><input id="hqIn" lang="en" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(V.typed)}" aria-label="영어 단어 쓰기"><button class="btn">확인</button></form>` : choicesHtml(q, "pick")}
+      <button class="hq-idk" data-h="idk">몰라요</button></div>`;
+    if (q.type === "type") { const i = $("#hqIn"); if (i) setTimeout(() => i.focus(), 30); }
   }
   function answer(kind, picked) {          // kind: ok / no / idk
     if (V.result) return;
@@ -398,9 +411,13 @@ const Home = (function () {
   }
   function conf(v) {
     const q = V.q;
+    if (V.moving) return;
     if (!q.retry && V.result === "ok" && q.type !== "type" && v === 2) {
       if (V.prev) srs[q.w] = V.prev; else delete srs[q.w];
       rate(q.w, 2);
+      // 원이 한 칸 차는 것을 보여 주고 다음으로
+      const r = $(".hq-res .ring"), b = Math.min(4, box(q.w));
+      if (r) { r.querySelectorAll("path").forEach((p, i) => p.classList.toggle("on", i < b)); r.classList.toggle("q4", b >= 4); r.classList.add("bump"); V.moving = true; setTimeout(() => { V.moving = false; if (V.q === q && V.mode === "q") nextQ(); }, 620); return; }
     }
     if (v === 1) { const s = H.set; s.done[q.w].guess = 1; save(); }
     nextQ();
@@ -417,24 +434,19 @@ const Home = (function () {
   }
   function renderDone() {
     const s = H.set, h = H.hist[s.day] || {};
-    const y = H.hist[dayKey(addDays(Date.now(), -1))];
-    let cmp = "";
-    if (y && y.fin && h.ok > y.ok) cmp = `어제보다 ${h.ok - y.ok}개 더 기억했어요`;
-    else if (y && y.fin) cmp = `어제 ${y.ok}개 · 오늘 ${h.ok}개 기억`;
-    const dt = dueTomorrow();
+    const y = H.hist[dayKey(addDays(Date.now(), -1))], dt = dueTomorrow();
+    const cmp = y && y.fin && h.ok > y.ok ? ` · 어제보다 ${h.ok - y.ok}개 더` : "";
+    const up = s.items.filter(w => s.done[w] && s.done[w].ok && !s.done[w].guess && hd(w)).sort((a, b) => box(b) - box(a)).slice(0, 4);
     $("#view-home").innerHTML = `<div class="hd hd-done">
-      <div class="hd-big">✓</div>
-      <h2>오늘 끝!</h2>
-      <p class="hd-stat">${s.items.length}개 · ${fmtMs(h.ms || s.ms)}</p>
-      <p>처음에 바로 맞힌 단어 <b>${h.ok}개</b>${h.wrong && h.wrong.length ? ` · 다시 본 단어 ${h.wrong.length}개` : ""}</p>
-      ${cmp ? `<p>${cmp}</p>` : ""}
-      <p class="hd-note">다음 복습: 내일 ${dt}개</p>
-      ${h.wrong && h.wrong.length ? `<p class="hd-pers">내일 다시 볼 단어: <span class="en-font">${h.wrong.slice(0, 6).map(esc).join(" · ")}</span></p>` : ""}
+      <h2>오늘 ${s.items.length}개<br>다 했어요</h2>
+      <p class="hd-stat">${fmtMs(h.ms || s.ms)} · 바로 맞힌 단어 ${h.ok}개${cmp}</p>
+      ${up.length ? `<section class="hd-card"><b>오늘 한 칸씩 찬 단어</b><div class="hd-rings">${up.map(w => `<div>${ring(box(w), picOf(MAP.get(w)), "t")}<b lang="en">${esc(w)}</b></div>`).join("")}</div><div class="hd-note" style="margin:0">네 칸이 다 차면 외운 단어가 돼요.</div></section>` : ""}
+      <div class="hd-row"><span>내일 복습할 단어</span><b>${dt}개</b></div>
+      ${h.wrong && h.wrong.length ? `<div class="hd-row"><span>내일 다시 볼 단어</span><b lang="en">${h.wrong.slice(0, 3).map(esc).join(", ")}${h.wrong.length > 3 ? ` 외 ${h.wrong.length - 3}개` : ""}</b></div>` : ""}
+      <button class="hd-start" data-h="home" style="margin:24px 0 16px">홈으로</button>
       ${doneAsk()}
-      <div class="hd-start-wrap"><button class="hd-start" data-h="home">홈으로</button></div>
     </div>`;
   }
-
 
   /* ===================== 첫 실행 튜토리얼 (O1~O4) =====================
      O1 아하 맛보기 → O2 수준 고르기 → O3 미니 라운드 3문제(설명 없이 해 보며 배움) → O4 첫 성공 + 요청 1개
@@ -484,13 +496,13 @@ const Home = (function () {
     function o1() {
       const d = hd(T.easy);
       return `<div class="tu">${top()}
-        <h2 class="tu-h">단어마다 '아하 그림'이 있어요</h2>
-        <p class="tu-sub">뜻을 외우기 전에, 왜 그런 뜻인지 먼저 알면 오래 가요.</p>
+        <h2 class="tu-h">단어에는 이유가 있어요</h2>
+        <p class="tu-sub">왜 그런 뜻인지 먼저 알면 오래 기억해요.</p>
         <button class="hd-card tu-card" data-say="${esc(T.easy)}" aria-label="${esc(T.easy)} 발음 듣기">
-          <span class="tu-em" aria-hidden="true">${esc(em1(d.sc[0]))}</span>
-          <b class="en-font tu-word">${esc(T.easy)} <span class="tu-spk" aria-hidden="true">🔊</span></b>
+          ${ring(0, em1(d.sc[0]), "l")}
+          <b class="en-font tu-word">${esc(T.easy)}</b>
           <span class="tu-mean">${esc(d.pos)} · ${esc(d.q)}</span>
-          <span class="tu-aha" data-ctx=""><b>💡 아하!</b> ${rich(d.aha, T.easy)}</span>
+          <span class="tu-aha" data-ctx="">${rich(d.aha, T.easy)}</span>
           <small class="tu-tap">카드를 누르면 발음이 나와요</small>
         </button>
         <div class="hd-start-wrap"><button class="hd-start" data-h="t-next">다음</button></div></div>`;
@@ -513,53 +525,37 @@ const Home = (function () {
     }
     function o3() {
       const q = o3q(), d = hd(q.w);
-      const tips = [
-        "", "처음 보는 단어 같으면 '몰라요'를 눌러도 괜찮아요. 모르면 바로 배워요.",
-        ""];
-      const head = q.type === "cloze"
-        ? `<div class="hq-up">🆙 한 단계 올라가면 문제가 바뀌어요 — 이번엔 문장 속 빈칸!</div><div class="hq-prompt"><div class="hq-sent en-font">${esc(q.sent)}</div><div class="hq-sent-ko">${T.result ? esc(q.sentKo) : "빈칸에 들어갈 단어는?"}</div></div>`
-        : `<div class="hq-prompt"><div class="hq-word en-font">${esc(q.w)} <button class="hd-say" data-say="${esc(q.w)}" aria-label="발음 듣기">🔊</button></div><small>${esc(d.pos)}</small></div>`;
-      const choices = `<div class="hd-choices big ${q.type === "cloze" ? "en-font" : ""}">${q.choices.map((c, i) => {
-        const cls = T.result ? (i === q.ans ? "right" : i === T.picked ? "wrong" : "") : "";
-        return `<button data-h="t-pick" data-i="${i}" ${T.result ? "disabled" : ""} class="${cls}">${esc(c)}</button>`; }).join("")}</div>`;
-      let fb = "";
+      const quit = `<div class="hq-top"><div class="hq-bar"><i style="width:${Math.round((T.i + (T.result ? 1 : 0)) / 3 * 100)}%"></i></div><small>연습 ${T.i + 1} / 3</small></div>`;
       if (T.result) {
-        const ok = T.result === "ok";
-        let acts;
-        if (T.i === 0 && ok) acts = `<p class="tu-tip">💡 확실히 알았으면 <b>확실했어요</b>, 감으로 맞혔으면 <b>찍었어요</b>. 찍은 단어는 내일 한 번 더 나와요.</p>
-          <div class="hq-acts"><button class="btn" data-h="t-conf" data-v="2">✓ 확실했어요</button><button class="btn ghost" data-h="t-conf" data-v="1">🎲 찍었어요</button></div>`;
-        else acts = `<div class="hq-acts"><button class="btn" data-h="t-conf" data-v="${ok ? 2 : 0}">다음 ▶</button></div>`;
-        fb = `<div class="hq-fb ${ok ? "ok" : "no"}" role="status">
-          <div class="hq-verdict">${ok ? "⭕ 맞았어요" : T.result === "idk" ? "🌱 지금 알면 돼요" : "❌ 아쉬워요"}</div>
-          <div class="hq-ans"><span class="hd-em" aria-hidden="true">${esc(em1(d.sc && d.sc[0]))}</span><b class="en-font">${esc(q.w)}</b> <button class="hd-say" data-say="${esc(q.w)}" aria-label="발음 듣기">🔊</button> <span>${esc(d.q)}</span></div>
-          ${d.aha && !(T.i === 0 || T.i === 2) ? `<div class="hq-aha" data-ctx=""><b>💡 아하!</b> ${rich(d.aha, q.w)}</div>` : ""}
-          ${acts}</div>`;
+        const ok = T.result === "ok", b0 = T.replay ? Math.min(3, box(q.w)) : (T.i === 2 ? Math.max(1, box(q.w)) : box(q.w));
+        const first = T.i === 0 && ok;
+        return `<div class="tu hq">${top()}${quit}${resultHtml(q, d, T.result, b0, "").replace(/<button class="linkbtn" data-h="detail">[\s\S]*?<\/button>/, "")}
+          ${first ? `<p class="tu-tip">확실히 알았으면 <b>확실했어요</b>를 누르세요. 원이 한 칸 차요. 감으로 맞혔으면 <b>찍었어요</b>. 내일 한 번 더 나와요.</p>` : ""}
+          <div class="hq-acts">${first ? `<button class="btn ghost" data-h="t-conf" data-v="1">찍었어요</button><button class="btn" data-h="t-conf" data-v="2">확실했어요</button>` : `<button class="btn" data-h="t-conf" data-v="${ok ? 2 : 0}">다음</button>`}</div></div>`;
       }
-      return `<div class="tu hq">${top()}
-        <div class="hq-top"><span>연습 ${T.i + 1} / 3</span><span>${q.type === "cloze" ? "빈칸 채우기" : "뜻 고르기"}</span></div>
-        <div class="hq-bar"><i style="width:${Math.round((T.i + (T.result ? 1 : 0)) / 3 * 100)}%"></i></div>
-        ${head}${choices}
-        ${T.result ? "" : `${tips[T.i] ? `<p class="tu-tip">${tips[T.i]}</p>` : ""}<button class="hq-idk" data-h="t-idk">🤔 몰라요</button>`}
-        ${fb}</div>`;
+      return `<div class="tu hq">${top()}${quit}
+        ${q.type === "cloze" ? `<div class="hq-up">칸이 차면 문제가 바뀌어요. 이번엔 문장 속 빈칸!</div>` : ""}
+        ${promptHtml(q, d)}${choicesHtml(q, "t-pick")}
+        <button class="hq-idk" data-h="t-idk">몰라요</button>
+        ${T.i === 1 ? `<p class="tu-tip" style="text-align:center">처음 보는 단어면 '몰라요'를 눌러도 괜찮아요. 바로 알려 드려요.</p>` : ""}</div>`;
     }
     function o4() {
       const s = H.set ? H.set : null;
       const left = s ? s.items.filter(w => !s.done[w]).length : 0;
       let ask = "";
-      if (isIOS && !standalone() && !asked("a2hs")) ask = `<section class="hd-card tu-ask"><b>📲 홈 화면에 추가해 두면 앱처럼 써요</b>
-        <ol><li>아래쪽 공유 버튼 <span aria-hidden="true">⬆️</span>을 누르고</li><li><b>홈 화면에 추가</b>를 고르세요</li></ol>
-        <p class="tu-tip">사파리와 홈 화면 앱은 기록을 따로 저장해요. 지금은 기록이 거의 없어서 옮기기 쉬워요 — 설정 ⚙️ → 기록 내보내기 → 앱에서 기록 가져오기.</p>
+      if (isIOS && !standalone() && !asked("a2hs")) ask = `<section class="hd-card tu-ask"><b>홈 화면에 추가해 두면 앱처럼 써요</b>
+        <ol><li>아래쪽 공유 버튼을 누르고</li><li><b>홈 화면에 추가</b>를 고르세요</li></ol>
+        <p class="tu-tip">사파리와 홈 화면 앱은 기록을 따로 저장해요. 지금은 기록이 거의 없어서 옮기기 쉬워요 — 설정 → 기록 내보내기 → 앱에서 기록 가져오기.</p>
         <div class="hq-acts"><button class="btn ghost" data-h="t-ask" data-v="a2hs">나중에</button></div></section>`;
-      else if (standalone() && !asked("import")) ask = `<section class="hd-card tu-ask"><b>📥 사파리나 다른 기기에서 쓰던 기록이 있나요?</b>
-        <p class="tu-tip">기록 파일(설정 ⚙️ → 기록 내보내기로 만든 파일)을 가져오면 단어장·복습 단계가 그대로 이어져요.</p>
+      else if (standalone() && !asked("import")) ask = `<section class="hd-card tu-ask"><b>사파리나 다른 기기에서 쓰던 기록이 있나요?</b>
+        <p class="tu-tip">기록 파일(설정 → 기록 내보내기로 만든 파일)을 가져오면 단어장·복습 단계가 그대로 이어져요.</p>
         <div class="hq-acts"><button class="btn" data-h="t-import">기록 가져오기</button><button class="btn ghost" data-h="t-ask" data-v="import">처음이에요</button></div></section>`;
       return `<div class="tu hd-done">${top()}
-        <div class="hd-big">🎉</div>
-        <h2>첫 아하 카드 ${T.cards.length}장!</h2>
-        <p class="en-font tu-cards">${T.cards.map(esc).join(" · ")}</p>
-        <p>${left ? `오늘 남은 단어 ${left}개 · 약 ${estMin(left)}분` : "오늘 분량을 다 했어요"}</p>
+        <h2>첫 단어 ${T.cards.length}개를<br>배웠어요</h2>
+        <p class="hd-stat">${left ? `오늘 남은 단어 ${left}개 · 약 ${estMin(left)}분` : "오늘 분량을 다 했어요"}</p>
+        <section class="hd-card"><div class="hd-rings">${T.cards.map(w => `<div>${ring(box(w), picOf(MAP.get(w)), "t")}<b lang="en">${esc(w)}</b></div>`).join("")}</div><div class="hd-note" style="margin:0">네 칸이 다 차면 외운 단어가 돼요.</div></section>
         ${ask}
-        <div class="hd-start-wrap">${left ? `<button class="hd-start" data-h="t-go">▶ 이어서 오늘 학습</button>` : ""}<button class="linkbtn tu-home" data-h="t-home">홈으로</button></div></div>`;
+        <div class="hd-start-wrap">${left ? `<button class="hd-start" data-h="t-go">이어서 하기</button>` : ""}<button class="linkbtn tu-home" data-h="t-home">홈으로</button></div></div>`;
     }
     function answer(kind, picked) {
       if (T.result) return;
@@ -609,23 +605,18 @@ const Home = (function () {
     if (a === "t-again") { Tut.start(true); return; }
     if (a === "t-linex") { H.tutLineX = 1; save(); render(); return; }
     if (a === "start") { V.mode = "q"; nextQ(); }
-    else if (a === "tz") {
-      const T = V.teaser; if (!T || T.picked !== null) return;
-      // 맞혀 보기 답 = 오늘 세트 첫 문제의 답으로 기록하고 문제 화면으로 넘어감
-      V.q = T.q; V.mode = "q"; V.t0 = Date.now() - 4000; V.picked = null; V.result = null; V.teaser = null;
-      const i = +el.dataset.i; answer(i === V.q.ans ? "ok" : "no", i);
-    }
+    else if (a === "tstart") { const w = teaserWord(); if (!w) { V.mode = "q"; nextQ(); return; } V.q = teaserQ(w); V.picked = null; V.typed = ""; V.result = null; V.mode = "q"; V.t0 = Date.now(); window.scrollTo(0, 0); renderQ(); }
     else if (a === "pick") { const i = +el.dataset.i; answer(i === V.q.ans ? "ok" : "no", i); }
     else if (a === "idk") answer("idk", null);
     else if (a === "conf") conf(+v);
     else if (a === "next") nextQ();
     else if (a === "quit") { V.mode = "home"; render(); }
     else if (a === "home" || a === "summary") { V.planOpen = false; V.mode = a === "summary" ? "done" : "home"; render(); }
-    else if (a === "detail") { const w = V.q.w; setTab("study"); select(w); }
+    else if (a === "detail") { const w = V.q.w; document.body.classList.remove("hq-on"); setTab("study"); select(w); }
     else if (a === "eb") { setTab("ebook"); setTimeout(() => openBookById(v), 50); }
     else if (a === "lv") { H.level = v; save(); render(); }
     else if (a === "nn") { H.newN = +v; save(); render(); }
-    else if (a === "rebuild") { buildSet(); V.teaser = null; render(); }
+    else if (a === "rebuild") { buildSet(); render(); }
   }, true);   // 다른 클릭 처리가 화면을 다시 그리기 전에 먼저 받음
   document.addEventListener("submit", ev => {
     if (!ev.target.matches("[data-h-form]")) return;

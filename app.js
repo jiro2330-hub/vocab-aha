@@ -17,7 +17,7 @@ for (const [k, v] of Object.entries((window.VOCAB && VOCAB.catWords) || {}))
 const CAT_NAME = Object.fromEntries(CATS);
 const LV = { 1: "입문", 2: "기초", 3: "중급", 4: "상급", 5: "고급" };
 const LVS = [["all", "전체 단계"], ["1", "1단계 입문"], ["2", "2단계 기초"], ["3", "3단계 중급"], ["4", "4단계 상급"], ["5", "5단계 고급"], ["12", "1~2단계"], ["123", "1~3단계"], ["45", "4~5단계"]];
-const TIERS = [["all","전체 2만"],["1000","🔥 필수 1,000"],["3000","🔥 필수 3,000"],["5000","핵심 5,000"],["10000","중급 1만"]];
+const TIERS = [["all","전체 2만"],["1000","필수 1,000"],["3000","필수 3,000"],["5000","핵심 5,000"],["10000","중급 1만"]];
 const $ = s => document.querySelector(s);
 const MOBILE_MQ = "(max-width:820px), (pointer:coarse) and (max-width:1400px)";
 const TABLET_MQ = "(pointer:coarse) and (min-width:600px) and (min-height:600px) and (max-width:1400px)";
@@ -110,7 +110,7 @@ async function loadEn(e) { const f = enChunk(e); if (f) { try { await loadScript
 // 첫 화면은 가벼운 색인(lite.js, 약 0.8MB)만 받고, 상세판 묶음(약 37MB)은 필요한 단어의 묶음만 받음 (2026-12-19)
 function applyLite() {
   const L = VOCAB.lite || {};
-  for (const w in L) { const e = ensureEntry(w); const x = L[w]; e.lite = { ko: x[0], pos: x[1], p: x[2], emo: [...(x[3] || "")][0] || "", n: x[4], h: x[5] || 0 }; if (!e.detail) e._s = null; }
+  for (const w in L) { const e = ensureEntry(w); const x = L[w]; e.lite = { ko: x[0], pos: x[1], p: x[2], emo: x[3] || "", n: x[4], h: x[5] || 0 }; if (!e.detail) e._s = null; }
 }
 const detailFile = p => "data/detail-p" + String(p).padStart(2, "0") + ".js";
 function needDetail(list, again) {
@@ -147,10 +147,10 @@ function saveWb() { local.set("vocab.wordbook.v1", wb); Sync.push(); }
 
 function setSyncState(s) {
   const map = {
-    local:   ["💾 이 기기", "단어장이 이 기기(브라우저)에만 저장됩니다. Claude에서 열면 PC·폰이 자동으로 동기화돼요."],
-    connect: ["⏳ 연결 중", "계정 저장소에 연결하는 중입니다."],
-    cloud:   ["☁️ 동기화", "단어장이 내 Claude 계정에 저장되어 PC·폰에서 똑같이 보입니다."],
-    offline: ["⚠️ 오프라인", "계정 저장소에 연결하지 못했어요. 이 기기에 먼저 저장하고, 연결되면 다시 맞춥니다."]
+    local:   ["이 기기", "단어장이 이 기기(브라우저)에만 저장됩니다. Claude에서 열면 PC·폰이 자동으로 동기화돼요."],
+    connect: ["연결 중", "계정 저장소에 연결하는 중입니다."],
+    cloud:   ["동기화", "단어장이 내 Claude 계정에 저장되어 PC·폰에서 똑같이 보입니다."],
+    offline: ["오프라인", "계정 저장소에 연결하지 못했어요. 이 기기에 먼저 저장하고, 연결되면 다시 맞춥니다."]
   };
   const sy = $("#sync");
   if (sy) { sy.textContent = map[s][0]; sy.classList.toggle("cloud", s === "cloud"); }
@@ -317,7 +317,7 @@ function refreshSaved() {
   document.querySelectorAll(".tok").forEach(t => t.classList.toggle("saved", !!wb[t.dataset.w]));
   document.querySelectorAll(".wbCount").forEach(b => b.textContent = Object.keys(wb).length);
   const hb = $("#addHead");
-  if (hb && S.sel) hb.textContent = wb[S.sel] ? "✓ 단어장에 있음" : "★ 단어장에 담기";
+  if (hb && S.sel) { hb.textContent = wb[S.sel] ? "단어장에 있음" : "단어장에 담기"; hb.classList.toggle("primary", !wb[S.sel]); }
   if (S.tab === "wb") renderWordbook();
 }
 /* ===================== 단어 설명 창 ===================== */
@@ -336,12 +336,12 @@ function renderPop(anchor) {
   pop.innerHTML = `
     <div class="pop-head">
       <span class="pop-word">${esc(POP.w)}</span>
-      <button class="icon-btn sm" data-say="${esc(POP.w)}" title="발음 듣기">🔊</button>
+      <button class="icon-btn sm" data-say="${esc(POP.w)}" title="발음 듣기">${ic("vol")}</button>
       <span class="ipa">${esc(e && e.ipa || "")}</span>
-      <button class="pop-x" data-act="pop-close" title="닫기">✕</button>
+      <button class="pop-x" data-act="pop-close" title="닫기">${ic("x")}</button>
     </div>
     ${POP.raw.toLowerCase().replace(/’/g, "'") !== POP.w ? `<div class="pop-form">'${esc(POP.raw)}'${/['’]/.test(POP.raw) ? " (줄임말)" : ""}의 기본형</div>` : ""}
-    ${f ? `<div class="pop-freq"><span class="stars">${starStr(f.stars)}</span> ${f.hot ? "🔥 " : ""}${f.label}${f.rank ? ` · ${f.rank.toLocaleString()}위` : ""}</div>` : ""}
+    ${f ? `<div class="pop-freq">${f.label}${f.rank ? ` · ${f.rank.toLocaleString()}위` : ""}</div>` : ""}
     <div class="pop-body">
       ${ss ? `<ol class="pop-senses">${ss.slice(0, 4).map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>
         ${ss.length > 4 ? `<div class="muted pop-more">외 ${ss.length - 4}개 뜻은 '자세히 보기'에서</div>` : ""}
@@ -349,10 +349,10 @@ function renderPop(anchor) {
       : `<div id="popEn" class="muted">${e ? "한국어 뜻은 준비 중이에요. 영어 뜻풀이 불러오는 중…" : "단어 목록(2만 개)에 없는 단어예요."}</div>`}
       ${ST.popHtml(e)}
     </div>
-    ${POP.ctx ? `<div class="pop-ctx"><b>📌 이 문장에서</b> ${esc(POP.ctx)} <button class="icon-btn sm" data-say="${esc(POP.ctx)}" title="문장 듣기">🔊</button></div>` : ""}
+    ${POP.ctx ? `<div class="pop-ctx"><b>이 문장에서</b> ${esc(POP.ctx)} <button class="icon-btn sm" data-say="${esc(POP.ctx)}" title="문장 듣기">${ic("vol")}</button></div>` : ""}
     <div class="pop-actions">
-      <button class="btn ${saved ? "" : "primary"}" data-act="pop-add">${saved ? "✓ 단어장에 있음 · 빼기" : "★ 단어장에 담기"}</button>
-      ${e ? `<button class="btn" data-act="pop-detail">자세히 보기 ›</button>`
+      <button class="btn ${saved ? "" : "primary"}" data-act="pop-add">${saved ? "단어장에서 빼기" : "단어장에 담기"}</button>
+      ${e ? `<button class="btn" data-act="pop-detail">자세히 보기</button>`
           : `<a class="btn" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(POP.w)}" target="_blank" rel="noopener">네이버 사전 ↗</a>`}
     </div>
     ${e && e.rank ? `<div class="pop-sub">${ST.popBtn(POP.w)}</div>` : ""}`;
@@ -419,14 +419,22 @@ function renderChips() {
   el.innerHTML = `<optgroup label="빈도 범위">${tiers}</optgroup>` + (cats ? `<optgroup label="분류">${cats}</optgroup>` : "");
   el.value = S.cat !== "all" ? "c:" + S.cat : "t:" + S.tier;
 }
+// 단어 그림: 관사·전치사·대명사 같은 말은 그림이 뜻과 맞지 않아서 글자로 보여 줌
+const FUNC_POS = /^(관사|한정사|전치사|접속사|대명사|조동사|부정사|감탄사)/;
+function picOf(e) {
+  if (!e) return "";
+  const pos = e.lite ? e.lite.pos : ((senses(e) || [])[0] || {}).pos || "";
+  const sc = e.detail && e.detail.scene, raw = e.lite && e.lite.emo ? e.lite.emo : sc ? (sc.find(x => x[0] !== "🔁") || sc[0])[0].split(" ")[0] : "";
+  return !raw || FUNC_POS.test(pos) ? (e.w.length <= 4 ? esc(e.w) : esc(e.w[0])) : esc(raw);
+}
+const boxOf = w => Math.max((srs[w] || {}).b || 0, wb[w] && wb[w].known ? 4 : 0);
 function itemHtml(e) {
-  const f = freqInfo(e), ko = shortKo(mainKo(e)), n = senses(e) ? senses(e).length : 0;
-  const emo = e.detail && e.detail.scene ? [...(e.detail.scene.find(x => x[0] !== "🔁") || e.detail.scene[0])[0]][0] : e.lite ? e.lite.emo : "";
+  const ko = shortKo(mainKo(e)), b = boxOf(e.w), byLv = /^lv/.test($("#sort").value);
   return `<li class="item ${S.sel === e.w ? "on" : ""}" data-id="${esc(e.w)}" data-ctx="">
-      <span class="emo">${emo || `<span class="rk">${e.rank ? e.rank.toLocaleString() : "-"}</span>`}</span>
-      <span class="txt"><span class="hw">${esc(e.w)}${f.hot ? ` <span class="hot" title="주로 쓰는 단어">🔥</span>` : ""}${e.detail || e.lite ? ` <span class="dbadge" title="상세판">상세</span>` : ""}</span>
-        <span class="ko">${ko ? esc(ko) + (n > 1 ? ` <b class="nsense">외 ${n - 1}개 뜻</b>` : "") : `<span class="pending">한국어 뜻 준비 중</span>`}</span></span>
-      <span class="side"><span class="lvb lv${lvOf(e)}" title="난이도 ${lvOf(e)}단계 ${LV[lvOf(e)]}">${lvOf(e)}단계</span><span class="stars" title="${f.label}">${starStr(f.stars)}</span></span><span class="chev">›</span>
+      ${ring(b, picOf(e))}
+      <span class="txt"><span class="hw">${esc(e.w)}</span>
+        <span class="ko">${ko ? esc(ko) : `<span class="pending">한국어 뜻 준비 중</span>`}</span></span>
+      <span class="side">${byLv ? `<span>${lvOf(e)}단계</span>` : ""}${b >= 4 ? `<b>외움</b>` : ""}</span><span class="chev">${ic("next")}</span>
     </li>`;
 }
 function renderList(reset = true) {
@@ -450,47 +458,41 @@ function closeDetail() { document.body.classList.remove("m-detail"); TTS.stop();
 function sceneHtml(scene) {
   if (!scene) return "";
   return `<div class="scene">${scene.map((f, i) => `
-    ${i ? `<span class="arrow" style="animation-delay:${i * .35 - .1}s">➜</span>` : ""}
+    ${i ? `<span class="arrow" style="animation-delay:${i * .35 - .1}s">${ic("next")}</span>` : ""}
     <div class="frame" style="animation-delay:${i * .35}s"><span class="em">${esc(f[0])}</span><span class="cap">${esc(f[1])}</span></div>`).join("")}</div>`;
 }
 
 /* ===================== 학습: 상세 ===================== */
 function heroHtml(e) {
-  const f = freqInfo(e), ss = senses(e) || [], cats = catsOf(e);
+  const f = freqInfo(e), ss = senses(e) || [], cats = catsOf(e), main = ss.find(x => x.main) || ss[0];
+  const meta = [cats.map(c => CAT_NAME[c]).join("·"), `난이도 ${lvOf(e)}단계`, f.label, f.rank ? `빈도 ${f.rank.toLocaleString()}위` : ""].filter(Boolean).join(" · ");
   return `
-    <button class="back" data-act="back">‹ 단어 목록</button>
+    <button class="back" data-act="back">${ic("prev")}단어 목록</button>
     <div class="hero">
-      <div class="d-head" data-ctx="">
-        <div class="d-word">${tok(e.w)}</div>
-        <button class="icon-btn" data-say="${esc(e.w)}" title="발음 듣기">🔊</button>
-        <span class="ipa">${esc(e.ipa || "")}</span>
+      <div class="d-top">${ring(boxOf(e.w), picOf(e), "m")}
+        <div>
+          <div class="d-head" data-ctx=""><div class="d-word">${tok(e.w)}</div>
+            <button class="icon-btn" data-say="${esc(e.w)}" title="발음 듣기">${ic("vol")}</button><span class="ipa">${esc(e.ipa || "")}</span></div>
+          ${main ? `<div class="d-main">${esc(shortKo(main.ko))}</div>` : ""}
+          <div class="d-meta">${esc(meta)}</div>
+        </div>
       </div>
-      <div class="d-meta">
-        ${cats.map(c => `<span class="tag tag-${c}">${CAT_NAME[c]}</span>`).join("")}
-        <span class="lv lvb lv${lvOf(e)}">난이도 ${lvOf(e)}단계 · ${LV[lvOf(e)]}</span>
-        ${e.detail ? `<span class="dbadge">상세판</span>` : ss.length ? `<span class="lv">간단판</span>` : ""}
-      </div>
-      <div class="freq ${f.hot ? "hot" : ""}">
-        <span class="stars">${starStr(f.stars)}</span>
-        <b>${f.hot ? "🔥 " : ""}${f.label}</b>
-        <span class="muted">${f.rank ? `사용 빈도 ${f.rank.toLocaleString()}위 / 20,000` : "빈도 자료 없음"}</span>
-      </div>
-      ${ss.length ? `<ol class="sense-sum">
-        ${ss.map((s, i) => `<li data-act="jump" data-i="${i}"><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">가장 많이 쓰는 뜻</span>` : ""}</li>`).join("")}
-      </ol>` : ""}
-      <div style="margin-top:12px"><button class="btn primary sm" id="addHead" data-act="add-head">${wb[e.w] ? "✓ 단어장에 있음" : "★ 단어장에 담기"}</button></div>
-    </div>`;
+      <div class="d-save"><button class="btn ${wb[e.w] ? "" : "primary"}" id="addHead" data-act="add-head">${wb[e.w] ? "단어장에 있음" : "단어장에 담기"}</button></div>
+    </div>
+    ${ss.length > 1 ? `<div class="sec"><h3>뜻 ${ss.length}개</h3><ol class="sense-sum">
+        ${ss.map((x, i) => `<li data-act="jump" data-i="${i}"><span class="n">${i + 1}</span><span class="t">${esc(shortKo(x.ko))}</span><span class="pos">${esc(x.pos)}${x.main ? " · 가장 많이 씀" : ""}</span></li>`).join("")}
+      </ol></div>` : ""}`;
 }
 function sensesHtml(e) {
   const ss = senses(e), d = e.detail;
   let n = 0;
   const total = ss.reduce((a, s) => a + s.ex.length, 0);
   return `<div class="sec">
-      <h3>📚 뜻별로 보기 <small>${ss.length}개 뜻 · 예문 ${total}개</small></h3>
+      <h3>뜻별로 자세히 <small>${ss.length}개 뜻 · 예문 ${total}개</small></h3>
       <div class="ex-tools">
-        <button class="btn sm" data-act="play-all">▶ 예문 전체 듣기</button>
-        <button class="btn sm" data-act="stop">■ 정지</button>
-        <label class="toggle"><input type="checkbox" id="showKo" ${S.showKo ? "checked" : ""}> 해석 보기 (끄면 가려지고, 눌러서 확인)</label>
+        <button class="btn sm" data-act="play-all">${ic("play")}예문 전체 듣기</button>
+        <button class="btn sm" data-act="stop">${ic("stop")}정지</button>
+        <label class="toggle"><input type="checkbox" id="showKo" ${S.showKo ? "checked" : ""}> 해석 보기</label>
       </div>
       <div id="exList" class="${S.showKo ? "" : "hide-ko"}">
       ${ss.map((s, i) => `
@@ -499,22 +501,22 @@ function sensesHtml(e) {
             <span class="sense-no">${i + 1}</span>
             <div style="flex:1">
               <div class="sense-ko">${esc(s.ko)}</div>
-              <div class="sense-meta"><span class="pos">${esc(s.pos)}</span>${s.main ? `<span class="main-badge">🔥 가장 많이 쓰는 뜻</span>` : ""}</div>
+              <div class="sense-meta"><span class="pos">${esc(s.pos)}</span>${s.main ? `<span class="main-badge">가장 많이 쓰는 뜻</span>` : ""}</div>
             </div>
-            ${s.ex.length > 1 ? `<button class="btn sm" data-act="play-sense" data-i="${i}">▶ 듣기</button>` : ""}
+            ${s.ex.length > 1 ? `<button class="btn sm" data-act="play-sense" data-i="${i}">${ic("play")}듣기</button>` : ""}
           </div>
-          ${s.feel ? `<div class="feel" data-ctx=""><b>💬 이럴 때 써요</b><span>${rich(s.feel, e.w)}</span></div>` : ""}
+          ${s.feel ? `<div class="feel" data-ctx=""><b>이럴 때 써요</b><span>${rich(s.feel, e.w)}</span></div>` : ""}
           <ol class="ex">
             ${s.ex.map(([en, ko]) => `
               <li data-ctx="${esc(en)}" data-n="${n++}">
                 <div class="en" lang="en">${tok(en, e.w)}</div>
-                <button class="icon-btn sm" data-say="${esc(en)}" title="문장 듣기">🔊</button>
+                <button class="icon-btn sm" data-say="${esc(en)}" title="문장 듣기">${ic("vol")}</button>
                 <div class="ko-tr" data-act="peek">${esc(ko)}</div>
               </li>`).join("")}
           </ol>
         </div>`).join("")}
       </div>
-      ${d ? "" : `<p class="soon">💡 이 단어는 <b>간단판</b>이에요. '이럴 때 써요' 설명·아하 그림·어원·예문 5개 이상의 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
+      ${d ? "" : `<p class="soon">이 단어는 <b>간단판</b>이에요. '이럴 때 써요' 설명·아하 그림·어원·예문 5개 이상의 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
     </div>`;
 }
 function partSplit(s) {
@@ -536,7 +538,7 @@ function clampLong(root) {
     x.classList.add("clamp");
     if (x.scrollHeight > x.clientHeight + 4) {
       const b = document.createElement("button");
-      b.className = "more-txt"; b.dataset.act = "more-txt"; b.textContent = "더 보기 ▾";
+      b.className = "more-txt"; b.dataset.act = "more-txt"; b.textContent = "더 보기";
       x.after(b);
     } else x.classList.remove("clamp");
   });
@@ -544,30 +546,30 @@ function clampLong(root) {
 function renderDetail() {
   const el = $("#detail");
   const e = MAP.get(S.sel);
-  if (!e) { el.innerHTML = `<div class="empty">목록에서 단어를 골라 보세요 👈</div>`; return; }
+  if (!e) { el.innerHTML = `<div class="empty">목록에서 단어를 골라 보세요 </div>`; return; }
   if (needDetail([e], () => { if (S.sel === e.w) renderDetail(); })) { el.innerHTML = `<div class="empty">상세판 불러오는 중…</div>`; return; }
   const d = e.detail, ss = senses(e);
   let html = heroHtml(e);
   if (d && d.scene) html += `<div class="sec">
-      <h3>💡 아하! 그림으로 보기 <button class="replay" data-act="replay">↻ 다시 보기</button></h3>
+      <h3>그림으로 보기 <button class="replay" data-act="replay">${ic("replay")}다시 보기</button></h3>
       <div class="aha-card" id="ahaCard">${sceneHtml(d.scene)}
         <div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, e.w)}</span></div></div></div>`;
   if (ss) html += sensesHtml(e);
-  else html += `<div class="sec"><p class="soon">📝 이 단어의 한국어 뜻·예문은 아직 준비 중이에요. 자주 쓰는 단어부터 차례로 채우고 있어요.<br>
+  else html += `<div class="sec"><p class="soon">이 단어의 한국어 뜻·예문은 아직 준비 중이에요. 자주 쓰는 단어부터 차례로 채우고 있어요.<br>
       <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(e.w)}" target="_blank" rel="noopener">네이버 사전에서 바로 보기 ↗</a></p></div>`;
   if (d && d.parts) html += `<div class="sec">
-      <h3>🧬 어원으로 쪼개 보기</h3>
+      <h3>어원으로 쪼개 보기</h3>
       <div class="parts">${d.parts.map((p, i) => `${i ? `<span class="plus">+</span>` : ""}<div class="part"><span class="p">${esc(p[0])}</span><span class="m">${partMean(p[1])}</span></div>`).join("")}</div>
       ${partsDetail(d.parts)}
       <p class="ety" data-ctx="">${rich(d.ety)}</p></div>`;
   if (d && d.nuance) html += `<div class="sec">
-      <h3>🎯 비슷한 말과 차이 · 주의점</h3>
+      <h3>비슷한 말과 차이 · 주의점</h3>
       <p class="nuance" data-ctx="">${rich(d.nuance, e.w)}</p>
-      ${d.syn && d.syn.length ? `<p class="syn" data-ctx="" style="margin:12px 0 0"><span class="muted" style="font-size:.625rem">비슷한 말 </span>${d.syn.map(s => tok(s)).join(", ")}</p>` : ""}</div>`;
+      ${d.syn && d.syn.length ? `<p class="syn" data-ctx="" style="margin:12px 0 0"><span class="muted" style="font-size:.65625rem">비슷한 말 </span>${d.syn.map(s => tok(s)).join(", ")}</p>` : ""}</div>`;
   if (d && d.coll) html += `<div class="sec">
-      <h3>🔗 자주 쓰는 표현</h3>
-      <div class="colls">${d.coll.map(c => `<span class="coll" data-ctx="${esc(c)}"><span>${tok(c, e.w)}</span><button class="icon-btn sm" data-say="${esc(c)}">🔊</button></span>`).join("")}</div></div>`;
-  if (!d) html += `<div class="sec"><h3>🌐 영어 뜻풀이 <small>WordNet 영영사전</small></h3><div id="enDefs" class="endefs muted">불러오는 중…</div></div>`;
+      <h3>자주 쓰는 표현</h3>
+      <div class="colls">${d.coll.map(c => `<span class="coll" data-ctx="${esc(c)}"><span>${tok(c, e.w)}</span><button class="icon-btn sm" data-say="${esc(c)}">${ic("vol")}</button></span>`).join("")}</div></div>`;
+  if (!d) html += `<div class="sec"><h3>영어 뜻풀이 <small>WordNet 영영사전</small></h3><div id="enDefs" class="endefs muted">불러오는 중…</div></div>`;
   el.innerHTML = html;
   requestAnimationFrame(() => clampLong(el));
   if (!d) loadEn(e).then(defs => {
@@ -638,18 +640,18 @@ function ddHtml(id, label, opts, cur) {
   return `<div class="dd ${DD === id ? "open" : ""}">
     <button class="btn dd-btn" data-act="dd-toggle" data-dd="${id}">${label} <span class="dd-car">▾</span></button>
     ${DD === id ? `<div class="dd-menu">${opts.map(([v, t, n]) => `<button class="dd-opt ${v === cur ? "on" : ""} ${n === 0 ? "empty" : ""}" data-act="dd-pick" data-dd="${id}" data-v="${v}">
-      <span>${v === cur ? "✓ " : ""}${esc(t)}</span>${n != null ? `<small>${n === 0 ? "카드 없음" : n.toLocaleString() + "장"}</small>` : ""}</button>`).join("")}</div>` : ""}
+      <span>${v === cur ? "" : ""}${esc(t)}</span>${n != null ? `<small>${n === 0 ? "카드 없음" : n.toLocaleString() + "장"}</small>` : ""}</button>`).join("")}</div>` : ""}
   </div>`;
 }
 function srcDd(id, src) {
   const opts = [["filter", "단어 학습 탭의 분류·빈도 필터"], ["wb", "내 단어장"]];
-  if (id === "qzSrc") opts.push(["ctx", "📝 문장 빈칸 — 단어장에 담긴 문장으로"]);
-  const label = src === "wb" ? "📒 내 단어장" : src === "ctx" ? (QZ.book ? "📖 이 책 문장 빈칸" : "📝 문장 빈칸") : "📚 " + srcLabel().replace(/ · [1-5~]+단계.*$/, "");
+  if (id === "qzSrc") opts.push(["ctx", "문장 빈칸 — 단어장에 담긴 문장으로"]);
+  const label = src === "wb" ? "내 단어장" : src === "ctx" ? (QZ.book ? "이 책 문장 빈칸" : "문장 빈칸") : srcLabel().replace(/ · [1-5~]+단계.*$/, "");
   return ddHtml(id, label, opts, src);
 }
 function lvDd(id, src) {
   const cnt = lvCounts(src);
-  return ddHtml(id, "🎚 " + LVS.find(t => t[0] === S.lv)[1], LVS.map(([k, n]) => [k, n, Math.min(cnt[k], src === "wb" ? 1e9 : 300)]), S.lv);
+  return ddHtml(id, LVS.find(t => t[0] === S.lv)[1], LVS.map(([k, n]) => [k, n, Math.min(cnt[k], src === "wb" ? 1e9 : 300)]), S.lv);
 }
 function ddPick(id, v) {
   DD = null;
@@ -686,37 +688,37 @@ function renderFlash() {
   const ex = exOf(c)[0] || (c.ctx ? [c.ctx, ""] : null);
   el.innerHTML = `
     <div class="bar">${srcSel}
-      <button class="btn sm" data-act="fc-shuffle">🔀 섞기</button>
+      <button class="btn sm" data-act="fc-shuffle">${ic("shuffle")}섞기</button>
       <span class="grow"></span><span class="muted fc-due">오늘 볼 카드 ${FC.due}장 · 알아요 ${FC.known || 0}</span>&nbsp;<b>${FC.i + 1}</b>&nbsp;/ ${FC.list.length}
     </div>
     <div class="progress"><i style="width:${(FC.i + 1) / FC.list.length * 100}%"></i></div>
     <div class="panel fc-card" data-act="${FC.flip ? "" : "fc-flip"}" data-ctx="">
-      <div class="fc-meta"><span class="lvb lv${lvOf(c)}">${lvOf(c)}단계 ${LV[lvOf(c)]}</span><span class="muted">${srsLabel(c.w)}</span></div>
+      <div class="fc-meta"><span class="muted">${srsLabel(c.w)}</span></div>
+      ${FC.flip ? ring(boxOf(c.w), picOf(c), "m") : ""}
       <div class="fc-word">${FC.flip ? tok(c.w) : esc(c.w)}</div>
       <div style="display:flex;gap:10px;align-items:center">
         <span class="ipa">${esc(c.ipa || "")}</span>
-        <button class="icon-btn" data-say="${esc(c.w)}">🔊</button>
+        <button class="icon-btn" data-say="${esc(c.w)}">${ic("vol")}</button>
       </div>
       ${FC.flip ? `
         <div class="fc-back">
-          ${ss ? `<ol class="sense-sum fc-sum">${ss.map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>`
+          ${ss ? `<ol class="sense-sum fc-sum">${ss.map((s, i) => `<li><span class="n">${i + 1}</span><span class="t">${esc(shortKo(s.ko))}</span><span class="pos">${esc(s.pos)}${s.main ? " · 가장 많이 씀" : ""}</span></li>`).join("")}</ol>`
             : `<p class="d-ko"><span class="muted">한국어 뜻 준비 중</span></p>`}
           ${d && d.scene ? sceneHtml(d.scene) : ""}
           ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, c.w)}</span></div>` : ""}
           ${ex ? `<div class="fc-ex" data-ctx="${esc(ex[0])}">
               <div style="flex:1"><div class="en" lang="en">${tok(ex[0], c.w)}</div><div class="ko-tr">${esc(ex[1] || "")}</div></div>
-              <button class="icon-btn sm" data-say="${esc(ex[0])}">🔊</button></div>` : ""}
+              <button class="icon-btn sm" data-say="${esc(ex[0])}">${ic("vol")}</button></div>` : ""}
         </div>` : `<p class="muted" style="margin-top:14px">카드를 누르면 뜻이 나와요</p>`}
     </div>
     ${FC.flip ? `<div class="fc-rate">
-      <button class="btn r0" data-act="fc-rate" data-r="0">😵 몰라요<small>1분 뒤 다시</small></button>
-      <button class="btn r1" data-act="fc-rate" data-r="1">🤔 헷갈려요<small>10분 뒤 다시</small></button>
-      <button class="btn r2" data-act="fc-rate" data-r="2">😎 알아요<small>${SRS_DAYS[Math.min(((srs[c.w] || {}).b || 0) + 1, SRS_DAYS.length - 1)]}일 뒤 복습</small></button>
+      <button class="btn r0" data-act="fc-rate" data-r="0">몰라요<small>1분 뒤 다시</small></button>
+      <button class="btn r1" data-act="fc-rate" data-r="1">헷갈려요<small>10분 뒤 다시</small></button>
+      <button class="btn r2" data-act="fc-rate" data-r="2">알아요<small>${SRS_DAYS[Math.min(((srs[c.w] || {}).b || 0) + 1, SRS_DAYS.length - 1)]}일 뒤 복습</small></button>
     </div>` : ""}
     <div class="fc-nav">
-      <button class="btn" data-act="fc-prev">◀ 이전</button>
-      <button class="btn" data-act="fc-flip">${FC.flip ? "앞면" : "뒤집기"}</button>
-      <button class="btn primary" data-act="fc-next">다음 ▶</button>
+      <button class="btn" data-act="fc-prev">이전</button>
+      ${FC.flip ? `<button class="btn" data-act="fc-next">건너뛰기</button>` : `<button class="btn primary" data-act="fc-flip">뜻 보기</button>`}
     </div>
     <div class="kbd">키보드: Space 뒤집기 · 1 몰라요 · 2 헷갈려요 · 3 알아요 · ← → 이동 · Enter 발음${FC.src === "filter" ? " · 학습 탭의 분류·빈도 필터를 따라요 (최대 300장)" : ""}</div>`;
 }
@@ -760,17 +762,17 @@ function renderQuiz() {
       ${srcDd("qzSrc", QZ.src)}${QZ.src === "ctx" ? "" : lvDd("qzLv", QZ.src)}
       <button class="btn sm" data-act="qz-new">새 퀴즈</button>
       <label class="toggle"><input type="checkbox" id="qzAuto" ${QZ.autoAdd ? "checked" : ""}> 틀린 단어 자동 담기</label>
-      <span class="grow"></span>${QZ.qs.length && QZ.i < QZ.qs.length ? `<span>${QZ.i + 1} / ${QZ.qs.length} · ⭐ ${QZ.score}</span>` : ""}
+      <span class="grow"></span>${QZ.qs.length && QZ.i < QZ.qs.length ? `<span>${QZ.i + 1} / ${QZ.qs.length} · 맞힘 ${QZ.score}</span>` : ""}
     </div>`;
-  if (!QZ.qs.length) { el.innerHTML = bar + `<div class="panel empty">${QZ.src === "ctx" ? "출제할 문장이 없어요.<br>E북을 읽다가 단어를 <b>★ 담으면</b> 그 문장이 빈칸 문제로 나와요." : "출제할 단어가 없어요. 한국어 뜻이 있는 단어만 문제로 나와요."}</div>`; return; }
+  if (!QZ.qs.length) { el.innerHTML = bar + `<div class="panel empty">${QZ.src === "ctx" ? "출제할 문장이 없어요.<br>E북을 읽다가 단어를 <b>단어장에 담으면</b> 그 문장이 빈칸 문제로 나와요." : "출제할 단어가 없어요. 한국어 뜻이 있는 단어만 문제로 나와요."}</div>`; return; }
   if (QZ.i >= QZ.qs.length) {
     const perfect = QZ.score === QZ.qs.length;
     el.innerHTML = bar + `<div class="panel qz">
-      <div class="score">${perfect ? "🏆 " : ""}${QZ.score} / ${QZ.qs.length}</div>
+      <div class="score">${perfect ? "" : ""}${QZ.score} / ${QZ.qs.length}</div>
       <p style="text-align:center" class="muted">${perfect ? "전부 맞혔어요!" : "틀린 단어를 다시 확인해 보세요."}</p>
       ${QZ.wrong.length ? `<div class="sec" style="padding:10px 0 0">${QZ.wrong.map(e => `
         <div style="margin:12px 0" data-ctx=""><b class="en-font" style="font-size:.9375rem">${tok(e.w)}</b> <span class="muted">— ${esc(allKo(e))}</span>
-        ${e.detail && e.detail.aha ? `<div style="font-size:.6875rem;margin-top:2px">💡 ${rich(e.detail.aha, e.w)}</div>` : ""}</div>`).join("")}</div>` : ""}
+        ${e.detail && e.detail.aha ? `<div style="font-size:.6875rem;margin-top:2px">${rich(e.detail.aha, e.w)}</div>` : ""}</div>`).join("")}</div>` : ""}
       <div style="text-align:center;margin-top:20px"><button class="btn primary" data-act="qz-new">다시 하기</button></div>
     </div>`;
     return;
@@ -783,24 +785,24 @@ function renderQuiz() {
       <p class="muted" style="text-align:center;margin:0 0 6px">이 단어의 뜻은?</p>
       <div class="qz-word" data-ctx="">
         <div class="fc-word">${done ? tok(e.w) : esc(e.w)}</div>
-        <button class="icon-btn" data-say="${esc(e.w)}">🔊</button>
+        <button class="icon-btn" data-say="${esc(e.w)}">${ic("vol")}</button>
       </div>
       <div style="text-align:center" class="ipa">${esc(e.ipa || "")}</div>
       <div class="qz-choices">
         ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""}
-          class="${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${i + 1}. ${esc(c)}</button>`).join("")}
+          class="${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${esc(c)}</button>`).join("")}
       </div>
       ${done ? `
         <div class="qz-feedback">
-          <b style="color:${QZ.picked === q.ans ? "var(--good)" : "var(--bad)"}">${QZ.picked === q.ans ? "⭕ 정답!" : "❌ 아쉬워요"}</b>
-          ${senses(e).length > 1 ? `<div class="muted" style="font-size:.625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => shortKo(s.ko) !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
+          <b style="color:${QZ.picked === q.ans ? "var(--good)" : "var(--bad)"}">${QZ.picked === q.ans ? "맞았어요" : "아쉬워요"}</b>
+          ${senses(e).length > 1 ? `<div class="muted" style="font-size:.65625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => shortKo(s.ko) !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
           ${e.detail && e.detail.scene ? sceneHtml(e.detail.scene) : ""}
           ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
           ${ex ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
             <div style="flex:1"><div class="en" lang="en">${tok(ex[0], e.w)}</div><div class="ko-tr">${esc(ex[1])}</div></div>
-            <button class="icon-btn sm" data-say="${esc(ex[0])}">🔊</button></div>` : ""}
+            <button class="icon-btn sm" data-say="${esc(ex[0])}">${ic("vol")}</button></div>` : ""}
         </div>
-        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제 ▶</button></div>` : ""}
+        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제</button></div>` : ""}
     </div>`;
 }
 /* 책 속 문장 빈칸 문제 */
@@ -808,19 +810,19 @@ function ctxQuizHtml(q, e, done) {
   const right = QZ.picked === q.ans, ko = hasKo(e) ? mainKo(e) : "";
   return `<div class="progress"><i style="width:${QZ.i / QZ.qs.length * 100}%"></i></div>
     <div class="panel qz">
-      <p class="muted" style="text-align:center;margin:0 0 6px">빈칸에 들어갈 단어는? <small>(기본형으로 골라요)</small>${q.bt ? ` · 📖 ${esc(q.bt)}` : ""}</p>
+      <p class="muted" style="text-align:center;margin:0 0 6px">빈칸에 들어갈 단어는? <small>(기본형으로 골라요)</small>${q.bt ? ` · ${esc(q.bt)}` : ""}</p>
       <div class="qz-sent" data-ctx="${esc(q.sent)}">${done ? tok(q.sent, e.w) : ST.blankHtml(q)}</div>
-      ${!done && ko ? `<div style="text-align:center"><button class="btn sm" data-act="peek" style="font-weight:500">💡 뜻 힌트 <span class="qz-hint">${esc(ko)}</span></button></div>` : ""}
+      ${!done && ko ? `<div style="text-align:center"><button class="btn sm" data-act="peek" style="font-weight:500">뜻 힌트 <span class="qz-hint">${esc(ko)}</span></button></div>` : ""}
       <div class="qz-choices">
-        ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""} class="en-font ${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${i + 1}. ${esc(c)}</button>`).join("")}
+        ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""} class="en-font ${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${esc(c)}</button>`).join("")}
       </div>
       ${done ? `<div class="qz-feedback">
-          <b style="color:${right ? "var(--good)" : "var(--bad)"}">${right ? "⭕ 정답!" : "❌ 아쉬워요"}</b> <b class="en-font">${esc(e.w)}</b>${q.form.toLowerCase() !== e.w ? ` <span class="muted">(문장에서는 '${esc(q.form)}')</span>` : ""} ${ko ? `— ${esc(allKo(e))}` : ""}
-          <button class="icon-btn sm" data-say="${esc(q.sent)}" title="문장 듣기">🔊</button>
+          <b style="color:${right ? "var(--good)" : "var(--bad)"}">${right ? "맞았어요" : "아쉬워요"}</b> <b class="en-font">${esc(e.w)}</b>${q.form.toLowerCase() !== e.w ? ` <span class="muted">(문장에서는 '${esc(q.form)}')</span>` : ""} ${ko ? `— ${esc(allKo(e))}` : ""}
+          <button class="icon-btn sm" data-say="${esc(q.sent)}" title="문장 듣기">${ic("vol")}</button>
           ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
-          <div class="muted" style="font-size:.5625rem;margin-top:6px">${right ? "맞힌 단어는 복습 간격이 늘어나요" : "틀린 단어는 플래시카드에서 다시 나와요"}</div>
+          <div class="muted" style="font-size:.65625rem;margin-top:6px">${right ? "맞힌 단어는 복습 간격이 늘어나요" : "틀린 단어는 플래시카드에서 다시 나와요"}</div>
         </div>
-        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제 ▶</button></div>` : ""}
+        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제</button></div>` : ""}
     </div>`;
 }
 function answer(i) {
@@ -837,35 +839,34 @@ function answer(i) {
 let clearArmed = false;
 function renderWordbook() {
   const all = Object.values(wb).sort((a, b) => b.at - a.at);
-  const known = all.filter(x => x.known).length;
-  const list = all.filter(x => S.wbFilter === "all" || (S.wbFilter === "known") === !!x.known);
+  const isK = x => boxOf(x.w) >= 4;   // 원이 다 찬 단어 = 외운 단어(직접 표시한 것 포함)
+  const known = all.filter(isK).length;
+  const list = all.filter(x => S.wbFilter === "all" || (S.wbFilter === "known") === isK(x));
   const chip = (k, n, c) => `<button class="chip ${S.wbFilter === k ? "on" : ""}" data-wbf="${k}">${n}<small>${c}</small></button>`;
   $("#view-wb").innerHTML = `
-    <div class="bar">
+    <div class="wb-head">
       <div class="chips">${chip("all", "전체", all.length)}${chip("learning", "외우는 중", all.length - known)}${chip("known", "외움", known)}</div>
-      <span class="grow"></span>
-      <button class="btn sm" data-act="wb-flash">🃏 카드로 복습</button>
-      <button class="btn sm" data-act="wb-csv">CSV 내보내기</button>
-      <button class="btn sm danger ${clearArmed ? "armed" : ""}" data-act="wb-clear">${clearArmed ? "한 번 더 누르면 전체 삭제" : "전체 비우기"}</button>
+      <details class="more-menu" ${clearArmed ? "open" : ""}><summary aria-label="더 보기">${ic("more")}</summary><div>
+        <button class="btn" data-act="wb-csv">${ic("save")}목록을 파일로 저장(CSV)</button>
+        <button class="btn danger ${clearArmed ? "armed" : ""}" data-act="wb-clear">${clearArmed ? "한 번 더 누르면 전체 삭제" : "단어장 비우기"}</button></div></details>
     </div>
     <div class="panel">
       ${list.length ? list.map(x => {
-        const e = MAP.get(x.w), ko = e ? mainKo(e) : "";
+        const e = MAP.get(x.w), ko = e ? shortKo(mainKo(e)) : "";
         return `<div class="wb-row ${x.known ? "known" : ""}" data-ctx="${esc(x.ctx || "")}">
-          <div class="wb-word"><span class="big">${tok(x.w)}</span>
-            <button class="icon-btn sm" data-say="${esc(x.w)}">🔊</button>
-            ${e && e.ipa ? `<span class="ipa">${esc(e.ipa)}</span>` : ""}</div>
-          <div class="wb-mean">${ko ? esc(ko)
-            : `<span class="muted">${e ? "뜻 준비 중" : "목록에 없는 단어"}</span> <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(x.w)}" target="_blank" rel="noopener">네이버 사전 ↗</a>`}</div>
-          <div class="wb-ctx">${x.ctx ? `<span style="flex:1">${tok(x.ctx, x.w)}</span><button class="icon-btn sm" data-say="${esc(x.ctx)}">🔊</button>` : `<span class="muted">—</span>`}</div>
-          <div class="wb-act">
-            ${e ? `<button class="btn sm" data-goto="${esc(x.w)}">자세히</button>` : ""}
-            <label class="toggle"><input type="checkbox" data-known="${esc(x.w)}" ${x.known ? "checked" : ""}> 외움</label>
-            <button class="btn sm danger" data-del="${esc(x.w)}">삭제</button>
-          </div>
+          ${ring(boxOf(x.w), e ? picOf(e) : esc(x.w[0] || ""))}
+          <div class="w"><span>${tok(x.w)}</span><button class="icon-btn sm" data-say="${esc(x.w)}" title="발음 듣기">${ic("vol")}</button></div>
+          <details class="more-menu"><summary aria-label="${esc(x.w)} 더 보기">${ic("more")}</summary><div>
+            ${e ? `<button class="btn" data-goto="${esc(x.w)}">자세히 보기</button>` : ""}
+            ${((srs[x.w] || {}).b || 0) >= 4 ? "" : `<label class="btn"><input type="checkbox" data-known="${esc(x.w)}" ${x.known ? "checked" : ""}> 외운 단어로 표시</label>`}
+            <button class="btn danger" data-del="${esc(x.w)}">단어장에서 빼기</button></div></details>
+          <div class="m">${ko ? esc(ko)
+            : `${e ? "뜻 준비 중" : "목록에 없는 단어"} <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(x.w)}" target="_blank" rel="noopener">네이버 사전</a>`}</div>
+          ${x.ctx ? `<div class="c"><span>${tok(x.ctx, x.w)}</span><button class="icon-btn sm" data-say="${esc(x.ctx)}" title="문장 듣기">${ic("vol")}</button></div>` : ""}
         </div>`;
-      }).join("") : `<div class="empty">아직 담긴 단어가 없어요.<br>학습 화면에서 영어 단어를 눌러 보세요 ⭐</div>`}
-    </div>`;
+      }).join("") : `<div class="empty">아직 담긴 단어가 없어요.<br>영어 단어를 누르면 뜨는 창에서 담을 수 있어요.</div>`}
+    </div>
+    ${list.length ? `<button class="btn primary wb-go" data-act="wb-flash">카드로 복습하기</button>` : ""}`;
 }
 function wordbookCsv() {
   const rows = [["단어", "뜻", "저장한 문장", "외움", "추가일"]];
@@ -986,7 +987,7 @@ function coverHtml(b) {
   const m = COVER_MOTIFS.find(([re]) => re.test(t));
   let h = 0; for (const c of b.title || "") h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const [c1, c2] = COVER_PAL[h % COVER_PAL.length];
-  const icon = m ? m[1] : b.mine ? "📄" : "";
+  const icon = m ? m[1] : "";
   return `<div class="eb-cover" style="background:linear-gradient(160deg,${c1},${c2})">${icon ? `<span class="cv-ic">${icon}</span>` : `<span class="cv-ch">${esc((b.title || "?").slice(0, 1))}</span>`}<span class="cv-t">${esc(coverLabel(b.title || ""))}</span></div>`;
 }
 const absUrl = p => new URL(p, location.href).href;
@@ -1023,6 +1024,7 @@ async function ebInit() {
     EB.libLoaded = true;
     try { await loadScript(encodeURI(EB_DIR + "library.js")); } catch (e) {}
     try { await loadScript("classics/library.js"); } catch (e) {}
+    try { await loadScript("classics/meta.js"); } catch (e) {}
     EB.myBooks = await IDB.list();
     OCRQ.resume();
   }
@@ -1254,20 +1256,20 @@ function camHtml() { return ""; }
 function camOpen() {
   CAM.open = true;
   ovOpen("camBox", "", `<div class="ov-card">
-    <div class="ov-top"><b>📷 사진으로 문서 만들기</b><span class="muted" id="camN"></span><span class="sp"></span><button class="btn sm" data-act="cam-cancel">닫기</button></div>
+    <div class="ov-top"><b>사진으로 문서 만들기</b><span class="muted" id="camN"></span><span class="sp"></span><button class="btn sm" data-act="cam-cancel">닫기</button></div>
     <div class="cam-grid" id="camGrid"></div>
-    <div class="bar"><button class="btn" data-act="cam-shot">📷 한 장 더 찍기</button><button class="btn" data-act="cam-pick">🖼️ 앨범에서 고르기</button></div>
+    <div class="bar"><button class="btn" data-act="cam-shot">한 장 더 찍기</button><button class="btn" data-act="cam-pick">앨범에서 고르기</button></div>
     <input id="camTitle" placeholder="문서 제목 (비워 두면 날짜로 저장)" maxlength="80" autocomplete="off">
     <select id="camTarget"><option value="">새 문서로 저장</option>${EB.myBooks.filter(b => !b.ocr).map(b => `<option value="${esc(b.id)}">'${esc(b.title)}' 뒤에 이어 붙이기</option>`).join("")}</select>
     <button class="btn primary" data-act="cam-save" id="camSaveBtn">글자 인식해서 E북에 저장</button>
-    <p class="muted cam-tip">사진을 누르면 <b>✂️ 필요한 부분만 자르기·회전</b>을 할 수 있어요. 글자 인식은 이 기기 안에서 처리돼요(사진을 인터넷으로 보내지 않아요). 한 장에 10~30초쯤 걸리고, 앱을 닫았다 열면 이어서 해요. 다 되면 책을 열어 <b>✍️ 고치기</b>·<b>📄 내보내기</b>를 쓸 수 있어요.</p>
+    <p class="muted cam-tip">사진을 누르면 <b>필요한 부분만 자르기·회전</b>을 할 수 있어요. 글자 인식은 이 기기 안에서 처리돼요(사진을 인터넷으로 보내지 않아요). 한 장에 10~30초쯤 걸리고, 앱을 닫았다 열면 이어서 해요. 다 되면 책을 열어 <b>고치기</b>·<b>내보내기</b>를 쓸 수 있어요.</p>
   </div>`);
 }
 function camThumbs(busy) {
   const g = $("#camGrid"); if (!g) return;
   const n = CAM.shots.length;
-  g.innerHTML = CAM.shots.map((x, i) => `<div class="cam-shot"><img src="${x.url}" alt="${i + 1}번째 사진" data-act="cam-crop" data-i="${i}"><span class="cam-no">${i + 1}</span>${x.orig ? `<span class="cam-cut">✂️</span>` : ""}
-      <div class="cam-ctl"><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="-1" ${i ? "" : "disabled"} title="앞으로">◀</button><button class="btn sm" data-act="cam-del" data-i="${i}" title="빼기">✕</button><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="1" ${i < n - 1 ? "" : "disabled"} title="뒤로">▶</button></div></div>`).join("")
+  g.innerHTML = CAM.shots.map((x, i) => `<div class="cam-shot"><img src="${x.url}" alt="${i + 1}번째 사진" data-act="cam-crop" data-i="${i}"><span class="cam-no">${i + 1}</span>${x.orig ? `<span class="cam-cut">자름</span>` : ""}
+      <div class="cam-ctl"><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="-1" ${i ? "" : "disabled"} title="앞으로">${ic("prev")}</button><button class="btn sm" data-act="cam-del" data-i="${i}" title="빼기">${ic("x")}</button><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="1" ${i < n - 1 ? "" : "disabled"} title="뒤로">${ic("next")}</button></div></div>`).join("")
     || `<p class="muted cam-tip">글자가 화면에 꽉 차게, 그림자 없이 반듯하게 찍어 주세요. 여러 장을 찍으면 순서대로 한 문서가 돼요.</p>`;
   const nEl = $("#camN"); if (nEl) nEl.textContent = busy || (n ? n + "장" : "");
   const sb = $("#camSaveBtn"); if (sb) sb.disabled = !n || !!busy;
@@ -1277,7 +1279,7 @@ const CROP = { i: -1, W: 0, H: 0, r: null, drag: null };
 function cropOpen(i) {
   const x = CAM.shots[i]; if (!x) return;
   CROP.i = i;
-  ovOpen("cropBox", "crop", `<div class="crop-top"><button class="btn sm" data-act="crop-cancel">취소</button><button class="btn sm" data-act="crop-rot">↻ 회전</button><button class="btn sm" data-act="crop-reset" ${x.orig ? "" : "disabled"}>원본으로</button><button class="btn sm primary" data-act="crop-ok">✂️ 자르기</button></div>
+  ovOpen("cropBox", "crop", `<div class="crop-top"><button class="btn sm" data-act="crop-cancel">취소</button><button class="btn sm" data-act="crop-rot">${ic("replay")}회전</button><button class="btn sm" data-act="crop-reset" ${x.orig ? "" : "disabled"}>원본으로</button><button class="btn sm primary" data-act="crop-ok">자르기</button></div>
     <div class="crop-stage" id="cropStage"><img id="cropImg" alt=""><div class="crop-rect" id="cropRect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
     <p class="crop-tip">네 모서리의 노란 점을 끌어 남길 부분을 고르세요. 상자 가운데를 끌면 통째로 움직여요.</p>`);
   cropLoad(x.url);
@@ -1326,10 +1328,10 @@ document.addEventListener("pointermove", ev => {
 }, { passive: false });
 document.addEventListener("pointerup", ev => { if (CROP.drag && ev.pointerId === CROP.drag.id) CROP.drag = null; });
 document.addEventListener("pointercancel", ev => { if (CROP.drag && ev.pointerId === CROP.drag.id) CROP.drag = null; });
-/* ✍️ 글 고치기: 화면 위 창 */
+/* 글 고치기: 화면 위 창 */
 function edOpen() {
   ovOpen("edBox", "", `<div class="ov-card ed-card">
-    <div class="ov-top"><b>✍️ 글 고치기</b><span class="sp"></span><button class="btn sm" data-act="ed-cancel">취소</button><button class="btn sm primary" data-act="ed-save">저장</button></div>
+    <div class="ov-top"><b>글 고치기</b><span class="sp"></span><button class="btn sm" data-act="ed-cancel">취소</button><button class="btn sm primary" data-act="ed-save">저장</button></div>
     <input id="edTitle" maxlength="80" placeholder="제목" autocomplete="off">
     <textarea id="edText" spellcheck="false"></textarea>
     <p class="muted cam-tip">문단 사이는 빈 줄로 나눠요. 글을 고치면 이 책에 해 둔 형광펜·밑줄·필기 위치가 어긋날 수 있어요.</p>
@@ -1547,31 +1549,46 @@ const ANN = {
   save() { if (!EB.ann) return; EB.ann.updatedAt = Date.now(); IDB.put(EB.ann, "ann"); EBSync.pushAnn(EB.ann); }
 };
 
-/* ===== 서재 화면 ===== */
+/* ===== 서재 화면 =====
+   난이도는 말로만: 술술 읽혀요 / 딱 좋은 도전 / 사전과 함께 (classics/meta.js, _build/build_bookmeta.py) */
+const DIFF = { 1: "술술 읽혀요", 2: "딱 좋은 도전", 3: "사전과 함께" };
+const bookMeta = b => (VOCAB.bookMeta || {})[b.id] || null;
+const LIB_FILTS = [["all", "전체"], ["d1", "술술 읽히는 책"], ["short", "짧은 책"], ["동화", "동화"], ["모험", "모험"], ["추리·공포", "추리·공포"], ["소설", "소설"], ["mine", "내 파일"]];
+const readTime = n => { const m = Math.round((n || 0) / 150 / 10) * 10; return m < 60 ? `약 ${Math.max(10, m)}분` : `약 ${Math.floor(m / 60)}시간${m % 60 >= 10 && m < 600 ? " " + m % 60 + "분" : ""}`; };   // 천천히 읽는 속도(1분 150단어)
 function renderEbook() {
   const el = $("#view-ebook");
   if (!el) return;
   if (EB.mode === "read" && EB.book) return renderReader();
-  const pos = ebPos();
-  const q = EB.q.trim().toLowerCase();
-  const all = [...libBooks(), ...EB.myBooks].filter(b => !q || b.title.toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q));
-  const cats = [...new Set(all.map(b => b.cat))];
-  const fmtW = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "만 단어" : (n || 0).toLocaleString() + " 단어";
-  const card = b => { const p = pos[b.id]; const pct = p && p.total ? Math.round((p.page + 1) / p.total * 100) : 0;
+  const pos = ebPos(), q = EB.q.trim().toLowerCase(), filt = EB.filt || "all";
+  const every = [...libBooks(), ...EB.myBooks];
+  const all = every.filter(b => { const m = bookMeta(b);
+    if (q && !(b.title.toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || (m && m.ko.includes(q)))) return false;
+    return filt === "all" ? true : filt === "mine" ? !b.pd : filt === "short" ? (b.words || 0) <= 45000 : filt === "d1" ? !!(m && m.lv === 1) : !!(m && m.g === filt); });
+  const pctOf = b => { const p = pos[b.id]; return p && p.total ? Math.round((p.page + 1) / p.total * 100) : 0; };
+  const card = b => { const p = pos[b.id], pct = pctOf(b), m = bookMeta(b);
     const ocr = b.ocr && b.ocr.done < b.ocr.total;
     return `<div class="eb-card" data-book="${esc(b.id)}">
       ${coverHtml(b)}
-      <div class="eb-info"><b>${esc(b.title)}</b>${b.author ? `<span class="eb-author">${esc(b.author)}${b.year ? " · " + b.year : ""}</span>` : ""}<span class="muted">${ocr ? `🔎 글자 인식 중 ${b.ocr.done} / ${b.ocr.total}${b.ocr.kind === "pdf" ? "쪽" : "장"}` : fmtW(b.words) + (p ? ` · ${pct}% 읽음` : "")}</span>
+      <div class="eb-info"><b>${esc(b.title)}</b>${m ? `<span class="kt">${esc(m.ko)}</span><span class="muted">${esc(m.d)}</span>` : b.author ? `<span class="eb-author">${esc(b.author)}${b.year ? " · " + b.year : ""}</span>` : ""}
+        <span class="muted">${ocr ? `글자 인식 중 ${b.ocr.done} / ${b.ocr.total}${b.ocr.kind === "pdf" ? "쪽" : "장"}` : `${m ? `<span class="dfc d${m.lv}">${DIFF[m.lv]}</span> · ` : ""}${readTime(b.words)}${p ? ` · ${pct}% 읽음` : ""}`}</span>
       ${ocr ? "" : `<span class="st-badges">${ST.cardBadge(b)}</span>`}
       ${ocr ? `<span class="eb-prog ocr"><i style="width:${Math.round(b.ocr.done / b.ocr.total * 100)}%"></i></span>` : p ? `<span class="eb-prog"><i style="width:${pct}%"></i></span>` : ""}</div>
-      ${b.mine ? `<button class="pop-x" data-ebdel="${esc(b.id)}" title="삭제">✕</button>` : ""}</div>`; };
-  const noPc = !(VOCAB.library || []).length;
+      ${b.mine ? `<button class="pop-x" data-ebdel="${esc(b.id)}" title="삭제">${ic("x")}</button>` : ""}</div>`; };
+  // 읽던 책
+  const nowId = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0)).find(id => every.some(b => b.id === id) && pctOf(every.find(b => b.id === id)) < 100);
+  const now = !q && filt === "all" && nowId ? every.find(b => b.id === nowId) : null;
+  const saved = now ? Object.values(wb).filter(x => x.book === now.id).length : 0;
+  const sec = (t, list, sub) => list.length ? `<h3 class="eb-cat">${t} <small>${sub || list.length + "권"}</small></h3><div class="eb-grid">${list.map(card).join("")}</div>` : "";
+  const byEase = (a, b) => ((bookMeta(a) || {}).s || 99) - ((bookMeta(b) || {}).s || 99);
+  const cl = all.filter(b => bookMeta(b)).sort(byEase), rest = all.filter(b => !bookMeta(b));
+  const cats = [...new Set(rest.map(b => b.cat))];
   el.innerHTML = `
-    <div class="bar">
-      <input type="search" id="ebQ" placeholder="책 제목 검색" value="${esc(EB.q)}" style="flex:1;min-width:160px">
-      <label class="btn primary" style="cursor:pointer">＋ 파일 넣기<input type="file" id="ebFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label>
-      <button class="btn" data-act="cam-shot">📷 사진 찍기</button>
-      <button class="btn" data-act="eb-paste">📋 붙여넣기</button>
+    <div class="lib-top">
+      <input type="search" id="ebQ" placeholder="책 제목이나 지은이" value="${esc(EB.q)}">
+      <details class="more-menu" ${EB.paste ? "" : ""}><summary aria-label="책 넣기" class="btn" style="width:46px;height:46px;padding:0">${ic("plus")}</summary><div>
+        <label class="btn">${ic("file")}파일 넣기<input type="file" id="ebFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label>
+        <button class="btn" data-act="cam-shot">${ic("cam")}사진 찍기</button>
+        <button class="btn" data-act="eb-paste">${ic("paste")}글 붙여넣기</button></div></details>
     </div>
     ${camHtml()}
     ${EB.paste ? `<div class="panel eb-paste">
@@ -1579,14 +1596,20 @@ function renderEbook() {
       <textarea id="pasteText" placeholder="카톡 대화, SNS 글, 기사 등을 여기에 붙여넣으세요"></textarea>
       <div class="bar"><button class="btn primary" data-act="eb-paste-save">E북으로 저장</button><button class="btn" data-act="eb-paste">취소</button></div>
     </div>` : ""}
-    ${EB.busy ? `<div class="tip">⏳ ${esc(EB.busy)}</div>` : ""}
-    ${ST.libHtml()}
-    <div class="drop-hint">PDF·EPUB·TXT·워드(.docx)·웹페이지·사진을 넣거나 이 화면에 끌어다 놓으세요. 스캔 PDF와 사진은 <b>글자 인식</b>으로 자동 변환돼요(영어+한국어). 폰에서는 <b>📷 사진 찍기</b>로 교재·안내문을 바로 찍어 문서로 만들 수 있어요.</div>
-    <div class="tip">📖 책을 읽다가 <b>모르는 단어를 누르면</b> 설명 창이 떠요. <b>★ 단어장에 담기</b>를 누르면 그 문장과 함께 저장돼요. 태블릿에서는 <b>✏️ 펜</b>으로 형광펜·밑줄·필기를 할 수 있어요.</div>
-    ${noPc ? `<div class="soon">💻 PC의 <b>'영어 문서'</b> 폴더에 있는 책들은 PC에서 프로그램(index.html)을 열면 서재에 나타나요. 여기서 넣은 책은 ${EBSync.on ? "<b>PC·폰·태블릿에 함께 저장</b>돼요." : "이 기기에 저장돼요."}</div>` : ""}
-    ${cats.map(c => `<h3 class="eb-cat">${esc(c)} <small>${all.filter(b => b.cat === c).length}권</small></h3>
-      <div class="eb-grid">${all.filter(b => b.cat === c).map(card).join("")}</div>`).join("") || `<div class="panel empty">${q ? "검색 결과가 없어요" : "아직 책이 없어요. 파일 넣기나 붙여넣기로 책을 추가해 보세요."}</div>`}
-    ${(VOCAB.libraryNoText || []).length ? `<p class="soon">⚠️ 스캔 이미지로 된 PDF라 글자를 읽을 수 없는 책: ${VOCAB.libraryNoText.map(esc).join(", ")}</p>` : ""}`;
+    ${EB.busy ? `<div class="tip">${esc(EB.busy)}</div>` : ""}
+    ${now ? `<button class="lib-now" data-book="${esc(now.id)}">${coverHtml(now)}<div><small>읽던 책</small><b>${esc(now.title)}</b>${bookMeta(now) ? `<span>${esc(bookMeta(now).ko)}</span>` : ""}
+      <div class="hd-track"><i style="width:${pctOf(now)}%"></i></div><small>${pctOf(now)}%${saved ? ` · 담은 단어 ${saved}개` : ""}</small><span class="go">이어 읽기</span></div></button>` : ""}
+    ${q ? "" : ST.libHtml()}
+    <div class="lib-chips">${LIB_FILTS.filter(([k]) => k !== "mine" || every.some(b => !b.pd)).map(([k, n]) => `<button class="chip ${filt === k ? "on" : ""}" data-act="eb-filt" data-f="${k}">${n}</button>`).join("")}</div>
+    ${filt === "all" && !q ? sec("술술 읽히는 책", cl.filter(b => bookMeta(b).lv === 1)) + cats.map(c => sec(esc(c), rest.filter(b => b.cat === c))).join("") + sec("딱 좋은 도전", cl.filter(b => bookMeta(b).lv === 2)) + sec("사전과 함께 읽는 책", cl.filter(b => bookMeta(b).lv === 3))
+      : sec(q ? "찾은 책" : LIB_FILTS.find(x => x[0] === filt)[1], [...cl, ...rest])}
+    ${all.length ? "" : `<div class="panel empty">${q ? "검색 결과가 없어요" : "아직 책이 없어요"}</div>`}
+    <details class="lib-help"><summary>책 넣는 법과 난이도 기준</summary>
+      <div class="drop-hint">PDF·EPUB·TXT·워드(.docx)·웹페이지·사진을 넣을 수 있어요. PC에서는 이 화면에 끌어다 놓아도 돼요. 스캔 PDF와 사진은 글자 인식으로 자동 변환돼요(영어+한국어).</div>
+      <div class="drop-hint">난이도는 책에 나오는 어려운 단어의 비율, 문장 길이, 옛말, 책 길이로 정했어요. 문장이 유난히 까다로운 책은 손으로 조금 올렸어요. 읽는 시간은 천천히 읽을 때 기준이에요.</div>
+      ${!(VOCAB.library || []).length ? `<div class="drop-hint">PC의 '영어 문서' 폴더에 있는 책은 PC에서 프로그램(index.html)을 열면 서재에 나타나요. 여기서 넣은 책은 ${EBSync.on ? "PC·폰·태블릿에 함께 저장돼요." : "이 기기에 저장돼요."}</div>` : ""}
+      ${(VOCAB.libraryNoText || []).length ? `<div class="drop-hint">스캔 이미지로 된 PDF라 글자를 읽을 수 없는 책: ${VOCAB.libraryNoText.map(esc).join(", ")}</div>` : ""}
+    </details>`;
 }
 
 /* ===== 읽기 화면 ===== */
@@ -1594,7 +1617,7 @@ const PEN_COLORS = { pen: ["#1d4ed8", "#dc2626", "#111827", "#059669"], hl: ["#f
 function renderReader() {
   const el = $("#view-ebook"), total = EB.pages.length;
   if (EB.edit) {
-    el.innerHTML = `<div class="eb-top"><button class="btn sm" data-act="eb-edit-cancel">‹ 돌아가기</button><b class="eb-title">✍️ 글 고치기</b></div>
+    el.innerHTML = `<div class="eb-top"><button class="btn sm" data-act="eb-edit-cancel">${ic("prev")}돌아가기</button><b class="eb-title">글 고치기</b></div>
     <div class="panel eb-paste eb-edit">
       <input id="edTitle" value="${esc(EB.book.title)}" maxlength="80" placeholder="제목">
       <textarea id="edText">${esc(EB.paras.join("\n\n"))}</textarea>
@@ -1611,21 +1634,23 @@ function renderReader() {
   const lastShown = shown[shown.length - 1];
   const pct = Math.round((lastShown + 1) / total * 100);
   const hide = EB.hasKo && koHidden();
-  const tools = [["pen", "🖊 펜"], ["hl", "🖍 형광펜"], ["ul", "＿ 밑줄"], ["eraser", "🧽 지우개"]];
+  const tools = [["pen", "펜"], ["hl", "형광펜"], ["ul", "밑줄"], ["eraser", "지우개"]];
   el.innerHTML = `
     <div class="eb-top ${spread ? "wide" : ""}">
-      <button class="btn sm" data-act="eb-lib">‹ 서재</button>
+      <button class="btn sm" data-act="eb-lib">${ic("prev")}서재</button>
       <b class="eb-title">${esc(EB.book.title)}</b>
-      <span class="muted eb-pct">${pct}%</span>
+      <button class="btn sm" data-act="eb-read" title="이 페이지 읽어 주기">${ic("vol")}</button>
+      <button class="btn sm ${settings.ebTools ? "on" : ""}" data-act="eb-tools" title="글자 크기·펜·공부 도구">Aa 도구</button>
+    </div>
+    <div class="eb-top eb-more ${spread ? "wide" : ""}" ${settings.ebTools ? "" : "hidden"}>
       ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
-      <button class="btn sm ${EB.pen ? "on" : ""}" data-act="eb-pen" title="펜 모드">✏️ 펜</button>
-      ${isTablet() && matchMedia("(orientation:landscape)").matches ? `<button class="btn sm ${spread ? "on" : ""}" data-act="eb-spread" title="두 쪽 펼치기">📖 두 쪽</button>` : ""}
+      <button class="btn sm ${EB.pen ? "on" : ""}" data-act="eb-pen" title="펜 모드">${ic("edit")}펜</button>
+      ${isTablet() && matchMedia("(orientation:landscape)").matches ? `<button class="btn sm ${spread ? "on" : ""}" data-act="eb-spread" title="두 쪽 펼치기">두 쪽</button>` : ""}
       <div class="dd eb-fam-dd" id="ebFamDD"><button class="btn sm dd-btn eb-fam" data-act="eb-fam-menu" title="글씨체 고르기" style="font-family:${fam[2].replace(/"/g, "'")}">Aa ${fam[1]} <span class="dd-car">▾</span></button><div class="dd-menu ebf-menu" hidden></div></div>
       <button class="btn sm" data-act="eb-font" data-d="-1" title="글자 작게">A−</button>
       <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
-      <button class="btn sm" data-act="eb-read" title="이 페이지 읽어 주기">🔊</button>
-      <button class="btn sm" data-act="stop" title="정지">■</button>
-      ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">✍️ 고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">📄 내보내기</button>` : ""}
+      <button class="btn sm" data-act="stop" title="정지">${ic("stop")}</button>
+      ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">내보내기</button>` : ""}
     </div>
     ${EB.pen ? `<div class="pen-bar ${spread ? "wide" : ""}">
       ${tools.map(([k, n]) => `<button class="btn sm ${EB.tool === k ? "on" : ""}" data-act="pen-tool" data-t="${k}">${n}</button>`).join("")}
@@ -1633,7 +1658,7 @@ function renderReader() {
       <button class="btn sm" data-act="pen-clear" title="이 쪽 필기 지우기">이 쪽 필기 지우기</button>
       <span class="muted pen-tip">펜(또는 마우스)으로 쓰고, 손가락으로 넘기기·스크롤 · 펜으로 단어를 톡 누르면 설명 창</span>
     </div>` : ""}
-    ${ST.barHtml()}
+    ${settings.ebTools || ST.mode || ST.panel ? ST.barHtml() : ""}
     <div class="eb-pages fam-${fam[0]} ${spread ? "spread" : ""} ${hide ? "hideko" : ""} ${EB.pen ? "penmode" : ""}" id="reader">
       ${shown.map(n => { const [a, b] = EB.pages[n];
         return `<article class="panel reader" lang="en" data-pg="${n}" style="font-size:${EB_FONTS[fi]}rem;font-family:${fam[2].replace(/"/g, "'")}">
@@ -1644,10 +1669,10 @@ function renderReader() {
     </div>
     <div class="eb-nav ${spread ? "wide" : ""}">
       ${ST.dockHtml()}
-      <button class="btn" data-act="eb-prev" ${EB.page ? "" : "disabled"}>◀ 이전</button>
+      <button class="btn" data-act="eb-prev" ${EB.page ? "" : "disabled"}>이전</button>
       <input type="range" id="ebSlider" min="1" max="${total}" value="${EB.page + 1}">
       <span class="eb-pg"><b>${EB.page + 1}</b>${spread && shown.length > 1 ? `–${lastShown + 1}` : ""} / ${total}</span>
-      <button class="btn primary" data-act="eb-next" ${lastShown < total - 1 ? "" : "disabled"}>다음 ▶</button>
+      <button class="btn primary" data-act="eb-next" ${lastShown < total - 1 ? "" : "disabled"}>다음</button>
     </div>`;
   document.querySelectorAll("#reader article").forEach(art => {
     art.querySelectorAll("p[data-p]").forEach(p => p.querySelectorAll(".tok").forEach((t, i) => { t.dataset.k = p.dataset.p + ":" + i; }));
@@ -1699,7 +1724,7 @@ function drawInk(art) {
   const other = Object.entries((EB.ann && EB.ann.ink) || {}).filter(([k, v]) => k.split("|").pop() === art.dataset.pg && k !== inkKey(art) && v.length);
   const desc = ([k]) => { const [f, h] = k.split("|"); const [sz, fm] = f.split(":"); const fn = (EB_FAMS.find(x => x[0] === (fm || "serif")) || EB_FAMS[0])[1].replace(" (기본)", ""); return `글자 크기 ${+sz + 1}단계·${fn}${h === "1" ? "·해설 숨김" : "·해설 보임"}`; };
   const note = art.querySelector(".ink-note");
-  note.textContent = hidden || other.length ? `✏️ 이 쪽의 필기 일부는 ${other.length ? [...new Set(other.map(desc))].join(", ") + " 상태에서" : "다른 화면 폭(가로/세로)에서"} 보여요` : "";
+  note.textContent = hidden || other.length ? `이 쪽의 필기 일부는 ${other.length ? [...new Set(other.map(desc))].join(", ") + " 상태에서" : "다른 화면 폭(가로/세로)에서"} 보여요` : "";
 }
 
 /* ===== 펜 입력: 펜·마우스 = 쓰기, 손가락 = 스크롤·쪽 넘기기 ===== */
@@ -1860,6 +1885,7 @@ function setTab(tab, fromBack) {
   if (!fromBack && S.tab && S.tab !== tab) { TAB_HIST.push(S.tab); if (TAB_HIST.length > 20) TAB_HIST.shift(); }
   S.tab = tab;
   document.body.dataset.tab = tab;
+  if (tab !== "home") document.body.classList.remove("hq-on");
   TTS.stop();
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab || b.dataset.also === tab));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "view-" + tab));
@@ -1957,6 +1983,8 @@ document.addEventListener("click", ev => {
     }
     case "eb-ko": { const m = local.get("vocab.ebook.ko", {}); m[EB.book.id] = !m[EB.book.id]; local.set("vocab.ebook.ko", m); renderReader(); break; }
     case "ko-peek": el.closest(".kow").classList.toggle("peek"); break;
+    case "eb-tools": settings.ebTools = !settings.ebTools; local.set("vocab.settings.v1", settings); renderEbook(); break;
+    case "eb-filt": EB.filt = el.dataset.f; renderEbook(); { const on = $(".lib-chips .on"); if (on) on.parentNode.scrollLeft = on.offsetLeft - 60; } break;
     case "eb-pen": EB.pen = !EB.pen; if (EB.pen && !PEN_COLORS[EB.tool]) EB.tool = "pen"; renderReader(); break;
     case "pen-tool": EB.tool = d.t; if (PEN_COLORS[d.t] && !PEN_COLORS[d.t].includes(EB.color)) EB.color = PEN_COLORS[d.t][0]; renderReader(); break;
     case "pen-color": EB.color = d.c; renderReader(); break;
@@ -1978,18 +2006,18 @@ document.addEventListener("click", ev => {
     case "pop-add": {
       const w = POP.w;
       if (wb[w]) { removeWord(w); toast(`'${w}' 단어장에서 뺐어요`); }
-      else { addWord(w, POP.ctx, S.tab === "ebook" && EB.mode === "read" && EB.book ? { book: EB.book.id, bt: EB.book.title } : null); toast(`⭐ '${w}' 단어장에 담았어요`); if (S.tab === "ebook") ST.refreshMarks(); }
+      else { addWord(w, POP.ctx, S.tab === "ebook" && EB.mode === "read" && EB.book ? { book: EB.book.id, bt: EB.book.title } : null); toast(`'${w}' 단어장에 담았어요`); if (S.tab === "ebook") ST.refreshMarks(); }
       renderPop(null); break;
     }
     case "pop-detail": { const w = POP.w; closePop(); setTab("study"); select(w); break; }
     case "back": closeDetail(); break;
     case "more": S.shown += 100; renderList(false); break;
     case "add-head":
-      if (!wb[S.sel]) { const w = S.sel, ex = exOf(e)[0]; addWord(w, ex ? ex[0] : ""); toast(`⭐ '${w}' 단어장에 담았어요`, "취소", () => removeWord(w)); }
+      if (!wb[S.sel]) { const w = S.sel, ex = exOf(e)[0]; addWord(w, ex ? ex[0] : ""); toast(`'${w}' 단어장에 담았어요`, "취소", () => removeWord(w)); }
       else toast(`'${S.sel}' 이미 단어장에 있어요`);
       break;
     case "replay": { const c = $("#ahaCard"); c.querySelector(".scene").outerHTML = sceneHtml(e.detail.scene); break; }
-    case "more-txt": { const t = el.previousElementSibling; el.textContent = t.classList.toggle("clamp") ? "더 보기 ▾" : "접기 ▴"; break; }
+    case "more-txt": { const t = el.previousElementSibling; el.textContent = t.classList.toggle("clamp") ? "더 보기" : "접기 ▴"; break; }
     case "peek": el.classList.toggle("peek"); break;
     case "play-all": {
       const items = [...document.querySelectorAll("#exList li")];
@@ -2104,18 +2132,6 @@ renderList();
 loadBoot().then(() => { if (S.tab === "home" && typeof Home !== "undefined") Home.render(); renderChips(); renderList(); if (S.sel) renderDetail(); if (S.tab === "wb") renderWordbook(); });
 Sync.init();
 
-/* v2 디자인 미리보기 전환 */
-(function () {
-  const cb = document.getElementById("designV2");
-  if (!cb) return;
-  cb.checked = document.body.classList.contains("v2");
-  cb.addEventListener("change", () => {
-    document.body.classList.toggle("v2", cb.checked);
-    try { localStorage.setItem("vocab.design", cb.checked ? "v2" : "v1"); } catch (e) {}
-  });
-})();
-
-
 /* 학습 기록 지키기: 저장소 보존 요청 + 백업 내보내기/가져오기 + 아이폰 안내 (2026-12-19)
    - 기록은 이 기기 브라우저 안(localStorage)에만 있음. 아이폰 사파리는 7일 동안 열지 않으면 지울 수 있음.
    - 홈 화면에 추가한 앱(standalone)은 사파리와 저장 공간이 따로라, 옮길 때 이 백업 파일을 씀. */
@@ -2141,7 +2157,7 @@ const Backup = (function () {
     const el = $("#bkState"); if (!el) return;
     const c = count(), d = daysAgo(Number(localStorage.getItem(KEY_LAST)) || 0);
     const where = standalone ? "홈 화면 앱" : isIOS ? "사파리(홈 화면에 추가 안 함 — 7일 동안 안 열면 지워질 수 있어요)" : "브라우저";
-    el.innerHTML = `지금 기록: 단어장 ${c.wb} · 복습 ${c.srs} · 외운 단어 ${c.known}<br>저장 위치: ${where}` +
+    el.innerHTML = `지금 기록: 단어장 ${c.wb} · 복습 ${c.srs} · 아는 단어 표시 ${c.known}<br>저장 위치: ${where}` +
       (persisted === true ? " · 보존 요청 허용됨" : "") +
       `<br>마지막 내보내기: ${d === null ? "아직 없음" : d === 0 ? "오늘" : d + "일 전"}` +
       (pending ? `<br><b>가져올 파일:</b> ${pending.keys}개 항목 (${pending.at.slice(0, 10)}) <button class="btn sm" data-act="bkApply">이 파일로 합치기</button>` : "");
@@ -2189,10 +2205,10 @@ const Backup = (function () {
     if (Date.now() - hid < 7 * 864e5) return;
     const c = count(), have = c.wb + c.srs + c.known;
     let msg = "";
-    if (isIOS && !standalone) msg = `<div>📱 <b>아이폰 사파리는 7일 동안 열지 않으면 학습 기록을 지울 수 있어요.</b> 공유 버튼 → <b>홈 화면에 추가</b>로 앱처럼 쓰면 안전해요.` + (have ? ` 홈 화면 앱은 기록이 따로라서, 먼저 ⚙️ 설정에서 <b>기록 내보내기</b> 후 앱에서 <b>가져오기</b> 하세요.` : "") + `</div>`;
-    else if (have >= 20) { const d = daysAgo(Number(localStorage.getItem(KEY_LAST)) || 0); if (d === null || d >= 30) msg = `<div>💾 기록이 이 기기에만 저장돼 있어요. ⚙️ 설정에서 <b>기록 내보내기</b>로 한 번 보관해 두세요.</div>`; }
+    if (isIOS && !standalone) msg = `<div><b>아이폰 사파리는 7일 동안 열지 않으면 학습 기록을 지울 수 있어요.</b> 공유 버튼 → <b>홈 화면에 추가</b>로 앱처럼 쓰면 안전해요.` + (have ? ` 홈 화면 앱은 기록이 따로라서, 먼저 설정에서 <b>기록 내보내기</b> 후 앱에서 <b>가져오기</b> 하세요.` : "") + `</div>`;
+    else if (have >= 20) { const d = daysAgo(Number(localStorage.getItem(KEY_LAST)) || 0); if (d === null || d >= 30) msg = `<div>기록이 이 기기에만 저장돼 있어요. 설정에서 <b>기록 내보내기</b>로 한 번 보관해 두세요.</div>`; }
     if (!msg) return;
-    el.innerHTML = msg + `<button class="x" data-act="bkBannerX" title="닫기">✕</button>`; el.hidden = false;
+    el.innerHTML = msg + `<button class="x" data-act="bkBannerX" title="닫기">${ic("x")}</button>`; el.hidden = false;
   }
   function hideBanner(quiet) { localStorage.setItem(KEY_BANNER, String(Date.now())); const el = $("#bkBanner"); if (el) el.hidden = true; }
   document.addEventListener("change", ev => { if (ev.target && ev.target.id === "bkFile" && ev.target.files[0]) { readFile(ev.target.files[0]); ev.target.value = ""; } });

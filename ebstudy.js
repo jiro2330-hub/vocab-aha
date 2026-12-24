@@ -56,7 +56,7 @@ const ST = {
   refreshMarks() {
     this.findNames();
     document.querySelectorAll("#reader .tok").forEach(t => t.classList.toggle("unk", this.unkTok(t)));
-    const b = $("#stNewBtn"); if (b) b.innerHTML = `🆕 새 단어 <b>${this.pageUnk().length}</b>`;
+    const b = $("#stNewBtn"); if (b) b.innerHTML = `새 단어 <b>${this.pageUnk().length}</b>`;
     if (this.panel === "new") { const p = $("#stPanel"); if (p) p.outerHTML = this.panelHtml(); }
   },
 
@@ -92,33 +92,33 @@ const ST = {
     const und = Object.values((EB.ann && EB.ann.und) || {}).filter(v => v === 2).length;
     const lvOpts = [1, 2, 3, 4].map(n => `<option value="${n}" ${settings.ebLv == n ? "selected" : ""}>내 수준: ${n}단계 ${LV[n]}까지 앎</option>`).join("");
     return `<div class="st-bar">
-      <button class="btn sm ${settings.ebUnk ? "on" : ""}" data-act="st-unk" title="모르는 단어 색칠 켜기/끄기">🎨 모르는 단어 ${settings.ebUnk ? "켬" : "끔"}</button>
+      <button class="btn sm ${settings.ebUnk ? "on" : ""}" data-act="st-unk" title="모르는 단어 색칠 켜기/끄기">모르는 단어 ${settings.ebUnk ? "켬" : "끔"}</button>
       ${settings.ebUnk ? `<select id="stLv" title="이 단계까지는 아는 단어로 봐요">${lvOpts}</select>` : ""}
-      <button class="btn sm ${this.panel === "new" ? "on" : ""}" data-act="st-panel" data-p="new" id="stNewBtn">🆕 새 단어 <b>…</b></button>
+      <button class="btn sm ${this.panel === "new" ? "on" : ""}" data-act="st-panel" data-p="new" id="stNewBtn">새 단어 <b>…</b></button>
       <span class="st-sep"></span>
-      <button class="btn sm" data-act="st-rate" data-d="-1" title="느리게">🐢</button><span class="st-rate" id="stRate">${settings.rate.toFixed(1)}x</span><button class="btn sm" data-act="st-rate" data-d="1" title="빠르게">🐇</button>
-      <button class="btn sm ${this.mode === "shadow" ? "on" : ""}" data-act="st-mode" data-m="shadow" title="문장을 듣고 따라 읽기">🗣 따라 읽기</button>
-      <button class="btn sm ${this.mode === "parse" ? "on" : ""}" data-act="st-mode" data-m="parse" title="문장을 누르면 주어·동사를 색으로 구분">🧩 문장 구조</button>
+      <button class="btn sm" data-act="st-rate" data-d="-1" title="느리게">느리게</button><span class="st-rate" id="stRate">${settings.rate.toFixed(1)}x</span><button class="btn sm" data-act="st-rate" data-d="1" title="빠르게">빠르게</button>
+      <button class="btn sm ${this.mode === "shadow" ? "on" : ""}" data-act="st-mode" data-m="shadow" title="문장을 듣고 따라 읽기">따라 읽기</button>
+      <button class="btn sm ${this.mode === "parse" ? "on" : ""}" data-act="st-mode" data-m="parse" title="문장을 누르면 주어·동사를 색으로 구분">문장 구조</button>
       <span class="st-sep"></span>
-      <button class="btn sm ${settings.ebCheck ? "on" : ""}" data-act="st-check" title="문단마다 이해함/애매함 표시">☑ 문단 체크</button>
-      ${und ? `<button class="btn sm ${this.panel === "unclear" ? "on" : ""}" data-act="st-panel" data-p="unclear">❓ 애매한 문단 ${und}</button>` : ""}
-      <button class="btn sm" data-act="st-quiz" title="이 책에서 담은 단어로 문장 빈칸 퀴즈">🧠 복습 퀴즈</button>
+      <button class="btn sm ${settings.ebCheck ? "on" : ""}" data-act="st-check" title="문단마다 이해함/애매함 표시">문단 체크</button>
+      ${und ? `<button class="btn sm ${this.panel === "unclear" ? "on" : ""}" data-act="st-panel" data-p="unclear">애매한 문단 ${und}</button>` : ""}
+      <button class="btn sm" data-act="st-quiz" title="이 책에서 담은 단어로 문장 빈칸 퀴즈">복습 퀴즈</button>
     </div>
-    ${this.mode ? `<div class="tip st-tip">${this.mode === "shadow" ? "🗣 <b>따라 읽기</b>: 문장을 누르면 아래에서 원래 소리 → 내 목소리 녹음 → 번갈아 듣기를 할 수 있어요." : "🧩 <b>문장 구조</b>: 문장을 누르면 주어·동사·목적어를 색으로 나눠 보여 줘요. 자동 분석이라 틀릴 수 있어요."} 단어 설명 창은 이 모드를 끄면 다시 떠요.</div>` : ""}
+    ${this.mode ? `<div class="tip st-tip">${this.mode === "shadow" ? "<b>따라 읽기</b>: 문장을 누르면 아래에서 원래 소리 → 내 목소리 녹음 → 번갈아 듣기를 할 수 있어요." : "<b>문장 구조</b>: 문장을 누르면 주어·동사·목적어를 색으로 나눠 보여 줘요. 자동 분석이라 틀릴 수 있어요."} 단어 설명 창은 이 모드를 끄면 다시 떠요.</div>` : ""}
     ${this.panelHtml()}`;
   },
   panelHtml() {
     if (this.panel === "new") {
       const list = this.pageUnk();
       return `<div class="panel st-panel" id="stPanel">
-        <div class="st-ph"><b>🆕 이 쪽의 새 단어 ${list.length}개</b><span class="muted">먼저 보고 읽으면 훨씬 수월해요 · 단어를 누르면 설명 창</span>
-          ${list.length ? `<button class="btn sm" data-act="st-addall">★ 모두 단어장에</button>` : ""}<button class="pop-x" data-act="st-panel" data-p="new" title="닫기">✕</button></div>
+        <div class="st-ph"><b>이 쪽의 새 단어 ${list.length}개</b><span class="muted">먼저 보고 읽으면 훨씬 수월해요 · 단어를 누르면 설명 창</span>
+          ${list.length ? `<button class="btn sm" data-act="st-addall">모두 단어장에</button>` : ""}<button class="pop-x" data-act="st-panel" data-p="new" title="닫기">${ic("x")}</button></div>
         ${list.length ? `<div class="st-words">${list.map(({ w, ctx, e }) => `<div class="st-w" data-ctx="${esc(ctx)}">
-            <span class="st-ww">${tok(w)}</span><button class="icon-btn sm" data-say="${esc(w)}">🔊</button>
+            <span class="st-ww">${tok(w)}</span><button class="icon-btn sm" data-say="${esc(w)}">${ic("vol")}</button>
             <span class="st-wk">${esc(mainKo(e) || "뜻 준비 중")}</span>
-            <button class="btn sm ${wb[w] ? "" : "primary"}" data-act="st-add" data-w="${esc(w)}">${wb[w] ? "✓ 담음" : "★ 담기"}</button>
-            <button class="btn sm" data-act="st-known" data-w="${esc(w)}" title="아는 단어로 표시하면 색칠이 사라져요">✓ 알아요</button></div>`).join("")}</div>`
-          : `<div class="muted" style="padding:6px 2px">이 쪽에는 새 단어가 없어요 👏</div>`}
+            <button class="btn sm ${wb[w] ? "" : "primary"}" data-act="st-add" data-w="${esc(w)}">${wb[w] ? "담음" : "담기"}</button>
+            <button class="btn sm" data-act="st-known" data-w="${esc(w)}" title="아는 단어로 표시하면 색칠이 사라져요">알아요</button></div>`).join("")}</div>`
+          : `<div class="muted" style="padding:6px 2px">이 쪽에는 새 단어가 없어요</div>`}
       </div>`;
     }
     if (this.panel === "unclear") {
@@ -126,9 +126,9 @@ const ST = {
       const ps = Object.keys(und).filter(k => und[k] === 2).map(Number).sort((a, b) => a - b);
       const pgOf = i => EB.pages.findIndex(([a, b]) => i >= a && i < b);
       return `<div class="panel st-panel" id="stPanel">
-        <div class="st-ph"><b>❓ 애매했던 문단 ${ps.length}개</b><span class="muted">다시 읽고 이해되면 ✓를 눌러요</span><button class="pop-x" data-act="st-panel" data-p="unclear" title="닫기">✕</button></div>
+        <div class="st-ph"><b>애매했던 문단 ${ps.length}개</b><span class="muted">다시 읽고 이해되면 ✓를 눌러요</span><button class="pop-x" data-act="st-panel" data-p="unclear" title="닫기">${ic("x")}</button></div>
         ${ps.map(i => `<div class="st-un"><button class="st-unp" data-act="st-jump" data-p="${i}"><span class="muted">${pgOf(i) + 1}쪽</span> ${esc(EB.paras[i].slice(0, 140))}${EB.paras[i].length > 140 ? "…" : ""}</button>
-          <button class="btn sm" data-act="st-und" data-p="${i}" data-v="1">✓ 이해함</button></div>`).join("") || `<div class="muted">애매한 문단이 없어요</div>`}
+          <button class="btn sm" data-act="st-und" data-p="${i}" data-v="1">이해함</button></div>`).join("") || `<div class="muted">애매한 문단이 없어요</div>`}
       </div>`;
     }
     return "";
@@ -136,20 +136,20 @@ const ST = {
   dockHtml() {
     if (!this.mode) return "";
     const ss = this.sents(), s = ss[this.sel];
-    if (!s) return `<div class="st-dock"><span class="muted">${this.mode === "shadow" ? "🗣 따라 읽을 문장을 눌러 주세요" : "🧩 구조를 볼 문장을 눌러 주세요"}</span></div>`;
+    if (!s) return `<div class="st-dock"><span class="muted">${this.mode === "shadow" ? "따라 읽을 문장을 눌러 주세요" : "구조를 볼 문장을 눌러 주세요"}</span></div>`;
     const text = s.dataset.ctx;
-    if (this.mode === "parse") return `<div class="st-dock parse"><div class="st-dh"><b>🧩 문장 구조</b><span class="muted">자동 분석이라 틀릴 수 있어요</span>
-        <button class="btn sm" data-act="st-sent" data-d="-1">◀</button><button class="btn sm" data-act="st-sent" data-d="1">▶</button><button class="pop-x" data-act="st-mode" data-m="parse">✕</button></div>
+    if (this.mode === "parse") return `<div class="st-dock parse"><div class="st-dh"><b>문장 구조</b><span class="muted">자동 분석이라 틀릴 수 있어요</span>
+        <button class="btn sm" data-act="st-sent" data-d="-1">${ic("prev")}</button><button class="btn sm" data-act="st-sent" data-d="1">${ic("next")}</button><button class="pop-x" data-act="st-mode" data-m="parse">${ic("x")}</button></div>
       ${Parse.html(text)}</div>`;
-    return `<div class="st-dock"><div class="st-dh"><b>🗣 따라 읽기</b><span class="muted">${this.sel + 1} / ${ss.length} 문장</span><button class="pop-x" data-act="st-mode" data-m="shadow">✕</button></div>
+    return `<div class="st-dock"><div class="st-dh"><b>따라 읽기</b><span class="muted">${this.sel + 1} / ${ss.length} 문장</span><button class="pop-x" data-act="st-mode" data-m="shadow">${ic("x")}</button></div>
       <div class="st-dt" data-ctx="${esc(text)}">${tok(text)}</div>
       <div class="st-db">
-        <button class="btn sm" data-act="st-sent" data-d="-1">◀ 이전</button>
-        <button class="btn sm primary" data-act="st-play">▶ 원래 소리</button>
-        <button class="btn sm ${this.recOn ? "rec" : ""}" data-act="st-rec">${this.recOn ? "■ 녹음 끝" : "● 내 목소리 녹음"}</button>
-        <button class="btn sm" data-act="st-mine" ${this.myUrl ? "" : "disabled"}>▶ 내 목소리</button>
+        <button class="btn sm" data-act="st-sent" data-d="-1">이전</button>
+        <button class="btn sm primary" data-act="st-play">${ic("play")}원래 소리</button>
+        <button class="btn sm ${this.recOn ? "rec" : ""}" data-act="st-rec">${this.recOn ? "녹음 끝" : "내 목소리 녹음"}</button>
+        <button class="btn sm" data-act="st-mine" ${this.myUrl ? "" : "disabled"}>${ic("play")}내 목소리</button>
         <button class="btn sm" data-act="st-both" ${this.myUrl ? "" : "disabled"}>⇄ 번갈아</button>
-        <button class="btn sm" data-act="st-sent" data-d="1">다음 ▶</button>
+        <button class="btn sm" data-act="st-sent" data-d="1">다음</button>
       </div></div>`;
   },
   sents() { return [...document.querySelectorAll("#reader .sent")].filter(x => /[A-Za-z]/.test(x.dataset.ctx)); },
@@ -161,7 +161,7 @@ const ST = {
     r.classList.toggle("unkon", !!settings.ebUnk);
     this.findNames();
     if (settings.ebUnk) r.querySelectorAll(".tok").forEach(t => t.classList.toggle("unk", this.unkTok(t)));
-    const b = $("#stNewBtn"); if (b) b.innerHTML = `🆕 새 단어 <b>${settings.ebUnk || this.panel === "new" ? this.pageUnk().length : "…"}</b>`;
+    const b = $("#stNewBtn"); if (b) b.innerHTML = `새 단어 <b>${settings.ebUnk || this.panel === "new" ? this.pageUnk().length : "…"}</b>`;
     if (this.panel === "new") { const p = $("#stPanel"); if (p) p.outerHTML = this.panelHtml(); }
     const und = (EB.ann && EB.ann.und) || {};
     r.querySelectorAll("p[data-p]").forEach(p => {
@@ -258,20 +258,13 @@ const ST = {
   },
   fmtMin(s) { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`; },
   libHtml() {
-    const wk = this.week(), today = wk[6], max = Math.max(600, ...wk.map(x => x.s)), st = this.streak();
-    return `<div class="panel st-stats">
-      <div class="st-kpis">
-        <div><b>${st ? "🔥 " + st : "0"}</b><span>일 연속</span></div>
-        <div><b>${this.fmtMin(today.s)}</b><span>오늘 읽은 시간</span></div>
-        <div><b>${today.w.toLocaleString()}</b><span>오늘 읽은 단어</span></div>
-        <div><b>${this.newThisWeek()}</b><span>이번 주 새 단어</span></div>
-      </div>
-      <div class="st-week" title="최근 7일 읽은 시간">${wk.map(x => `<div class="st-day ${x.k === today.k ? "today" : ""}"><i style="height:${Math.max(x.s ? 6 : 2, Math.round(x.s / max * 100))}%"></i><small>${x.dow}</small></div>`).join("")}</div>
-    </div>`;
+    const today = this.week()[6], st = this.streak(), n = this.newThisWeek();
+    if (!today.s && !st && !n) return "";   // 아직 읽은 기록이 없으면 0만 늘어놓지 않음
+    return `<div class="lib-stat"><span>오늘 ${this.fmtMin(today.s)} 읽음${st ? ` · ${st}일째` : ""}</span><span>이번 주 새 단어 ${n}개</span></div>`;
   },
   cardBadge(b) {
     const c = this.cov[b.id], bk = this.stats.books[b.id];
-    return `${bk && bk.done ? `<span class="st-done">✅ 완독</span>` : ""}${c ? `<span class="st-cov ${c.pct >= 95 ? "easy" : c.pct >= 88 ? "ok" : "hard"}" title="책에 나오는 단어 중 아는 단어 비율 · 모르는 단어 ${c.unk}개">아는 단어 ${c.pct}%</span>` : ""}`;
+    return `${bk && bk.done ? `<span class="st-done">완독</span>` : ""}${c ? `<span class="st-cov ${c.pct >= 95 ? "easy" : c.pct >= 88 ? "ok" : "hard"}" title="책에 나오는 단어 중 아는 단어 비율 · 모르는 단어 ${c.unk}개">아는 단어 ${c.pct}%</span>` : ""}`;
   },
 
   /* 완독 카드 */
@@ -283,7 +276,7 @@ const ST = {
     const c = this.cov[id];
     const m = document.createElement("div");
     m.id = "stModal"; m.innerHTML = `<div class="st-modal panel">
-      <div class="st-confetti">🎉</div>
+      
       <h2>다 읽었어요!</h2>
       <p class="muted">'${esc(meta.title)}'</p>
       <div class="st-kpis big">
@@ -292,10 +285,10 @@ const ST = {
         <div><b>${(meta.words || countWords(EB.paras)).toLocaleString()}</b><span>읽은 단어 수</span></div>
         ${c ? `<div><b>${c.pct}%</b><span>지금 아는 단어 비율</span></div>` : ""}
       </div>
-      <p class="muted" style="font-size:.5625rem">단어장에 담은 단어 ${added.length}개 · 아는 단어로 표시 ${knownN}개 · 형광펜·밑줄 ${marks}곳${und ? ` · 애매한 문단 ${und}개` : ""}</p>
+      <p class="muted" style="font-size:.65625rem">단어장에 담은 단어 ${added.length}개 · 아는 단어로 표시 ${knownN}개 · 형광펜·밑줄 ${marks}곳${und ? ` · 애매한 문단 ${und}개` : ""}</p>
       <div class="bar" style="justify-content:center">
-        ${ctxN ? `<button class="btn primary" data-act="st-quiz">🧠 이 책 단어 퀴즈</button>` : ""}
-        ${und ? `<button class="btn" data-act="st-panel" data-p="unclear">❓ 애매한 문단 다시 보기</button>` : ""}
+        ${ctxN ? `<button class="btn primary" data-act="st-quiz">이 책 단어 퀴즈</button>` : ""}
+        ${und ? `<button class="btn" data-act="st-panel" data-p="unclear">애매한 문단 다시 보기</button>` : ""}
         <button class="btn" data-act="st-close">닫기</button>
       </div></div>`;
     document.body.appendChild(m);
@@ -306,16 +299,16 @@ const ST = {
   popHtml(e) {
     const d = e && e.detail; if (!d) return "";
     const ms = (d.senses || []).find(s => s.main) || (d.senses || [])[0];
-    return `${d.aha ? `<div class="pop-aha" data-ctx=""><b>💡 아하!</b> ${rich(d.aha, e.w)}</div>` : ""}
-      ${ms && ms.feel ? `<div class="pop-feel" data-ctx=""><b>💬 주로</b> ${rich(ms.feel, e.w)}</div>` : ""}
-      ${d.parts || d.ety ? `<details class="pop-ety"><summary>🌱 어근·어원</summary>
+    return `${d.aha ? `<div class="pop-aha" data-ctx=""><b>아하!</b> ${rich(d.aha, e.w)}</div>` : ""}
+      ${ms && ms.feel ? `<div class="pop-feel" data-ctx=""><b>주로</b> ${rich(ms.feel, e.w)}</div>` : ""}
+      ${d.parts || d.ety ? `<details class="pop-ety"><summary>어근·어원</summary>
         ${d.parts ? `<div class="pop-parts">${d.parts.map(([a, b]) => `<span><b>${esc(a)}</b> ${esc(b)}</span>`).join("")}</div>` : ""}
         ${d.ety ? `<div data-ctx="">${rich(d.ety)}</div>` : ""}</details>` : ""}`;
   },
   popBtn(w) {
     const e = MAP.get(w); if (!e || !e.rank) return "";
     const unk = this.isUnk(w);
-    return `<button class="btn sm" data-act="st-known" data-w="${esc(w)}" data-v="${unk ? 1 : 0}" title="${unk ? "아는 단어로 표시하면 책에서 색칠이 사라져요" : "모르는 단어로 표시하면 책에서 색칠돼요"}">${unk ? "✓ 아는 단어예요" : "✗ 모르는 단어예요"}</button>`;
+    return `<button class="btn sm" data-act="st-known" data-w="${esc(w)}" data-v="${unk ? 1 : 0}" title="${unk ? "아는 단어로 표시하면 책에서 색칠이 사라져요" : "모르는 단어로 표시하면 책에서 색칠돼요"}">${unk ? "아는 단어예요" : "모르는 단어예요"}</button>`;
   },
 
   /* ---------- 책 속 문장 빈칸 퀴즈 ---------- */
@@ -545,7 +538,7 @@ const Parse = {
     const mt = segs.filter(c => c.kind === "main").flatMap(c => c.t);
     const pick = r => join(mt.filter(x => x.r === r).map(x => x.t));
     const sk = ["S", "V", "C", "O"].map(r => pick(r) ? `${this.ROLE[r][0]} <b>${esc(pick(r))}</b>` : "").filter(Boolean).join(" → ");
-    return `<div class="ps-wrap">${body}</div>${sk ? `<div class="ps-sum">🦴 뼈대: ${sk}</div>` : ""}
+    return `<div class="ps-wrap">${body}</div>${sk ? `<div class="ps-sum">뼈대: ${sk}</div>` : ""}
       <div class="ps-legend">${Object.values(this.ROLE).map(([n, c]) => `<span class="ps ${c}"><b>${n}</b></span>`).join("")}</div>`;
   }
 };
@@ -597,11 +590,11 @@ document.addEventListener("click", ev => {
   switch (d.act) {
     case "st-unk": settings.ebUnk = !settings.ebUnk; saveSettings(); renderReader(); break;
     case "st-panel": { const p = d.p; ST.closeModal(); ST.panel = ST.panel === p ? null : p; if (S.tab === "ebook" && EB.mode === "read") renderReader(); window.scrollTo({ top: 0, behavior: "smooth" }); break; }
-    case "st-add": { const w = d.w, c = el.closest("[data-ctx]"); if (!wb[w]) { addWord(w, c ? c.dataset.ctx : "", { book: EB.book.id, bt: EB.book.title }); toast(`⭐ '${w}' 단어장에 담았어요`); } ST.refreshMarks(); break; }
-    case "st-addall": { const list = ST.pageUnk().filter(x => !wb[x.w]); list.forEach(x => { wb[x.w] = { w: x.w, ctx: x.ctx, at: Date.now(), known: false, book: EB.book.id, bt: EB.book.title }; }); saveWb(); refreshSaved(); ST.refreshMarks(); toast(`⭐ ${list.length}개 단어를 담았어요`); break; }
+    case "st-add": { const w = d.w, c = el.closest("[data-ctx]"); if (!wb[w]) { addWord(w, c ? c.dataset.ctx : "", { book: EB.book.id, bt: EB.book.title }); toast(`'${w}' 단어장에 담았어요`); } ST.refreshMarks(); break; }
+    case "st-addall": { const list = ST.pageUnk().filter(x => !wb[x.w]); list.forEach(x => { wb[x.w] = { w: x.w, ctx: x.ctx, at: Date.now(), known: false, book: EB.book.id, bt: EB.book.title }; }); saveWb(); refreshSaved(); ST.refreshMarks(); toast(`${list.length}개 단어를 담았어요`); break; }
     case "st-known": {
       const w = d.w, yes = d.v === undefined ? true : d.v === "1";
-      ST.setKnown(w, yes); toast(yes ? `✓ '${w}' 아는 단어로 표시했어요` : `'${w}' 모르는 단어로 표시했어요`, "되돌리기", () => ST.setKnown(w, !yes));
+      ST.setKnown(w, yes); toast(yes ? `'${w}' 아는 단어로 표시했어요` : `'${w}' 모르는 단어로 표시했어요`, "되돌리기", () => ST.setKnown(w, !yes));
       if (POP && POP.w === w) renderPop(null);
       break;
     }
@@ -618,7 +611,7 @@ document.addEventListener("click", ev => {
     case "st-jump": ST.jump(+d.p); break;
     case "st-quiz": {
       const id = EB.book && EB.book.id;
-      if (id && !ST.ctxPool(id).length) { toast(ST.ctxPool().length ? "이 책에서 담은 단어가 아직 없어서 단어장 전체 문장으로 낼게요" : "읽다가 단어를 ★ 담으면 그 문장으로 퀴즈가 나와요"); if (!ST.ctxPool().length) break; ST.startQuiz(null); break; }
+      if (id && !ST.ctxPool(id).length) { toast(ST.ctxPool().length ? "이 책에서 담은 단어가 아직 없어서 단어장 전체 문장으로 낼게요" : "읽다가 단어를 담으면 그 문장으로 퀴즈가 나와요"); if (!ST.ctxPool().length) break; ST.startQuiz(null); break; }
       ST.startQuiz(id); break;
     }
     case "st-close": ST.closeModal(); break;
