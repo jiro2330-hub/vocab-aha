@@ -4,7 +4,7 @@
    1. 단어 설명 창 강화 (상세판 아하·느낌·어원 + ✓ 아는 단어)
    2. 아는 단어·모르는 단어 자동 색칠 (켜기/끄기) · 이 쪽 새 단어 미리 보기 · 책별 아는 단어 비율
    3. 책 속 문장 빈칸 퀴즈 (퀴즈 탭)
-   4. 문장 듣기는 단어 설명 창에(app.js hlBtns)
+   4. 문장 듣기는 길게 누르면 나오는 막대에(app.js SENT)
    5. 문단마다 이해함/애매함 체크 + 애매한 문단 모아 보기 · 문장 구조 보기(자동 분석)
    6. 연속 학습일·읽은 시간·이번 주 새 단어 · 완독 카드
    ===================================================================== */
@@ -143,7 +143,7 @@ const ST = {
       return `<div class="panel st-panel" id="stPanel">
         <div class="st-ph"><b>칠해 둔 형광펜 ${ls.length}곳</b><span class="muted">누르면 그 자리로 가요</span><button class="pop-x" data-act="st-panel" data-p="hl" title="닫기">${ic("x")}</button></div>
         ${ls.map((x, i) => `<div class="st-un"><button class="st-unp" data-act="st-hlgo" data-i="${i}"><span class="muted">${Math.round(EB.cum[x.pi] / T * 100)}%</span> <mark>${esc(x.t.length > 140 ? x.t.slice(0, 140) + "…" : x.t)}</mark></button>
-          <button class="btn sm" data-act="st-hldel" data-i="${i}">지우기</button></div>`).join("") || `<div class="muted">아직 칠한 곳이 없어요. 책에서 단어를 누르면 나오는 창에서 칠할 수 있어요</div>`}
+          <button class="btn sm" data-act="st-hldel" data-i="${i}">지우기</button></div>`).join("") || `<div class="muted">아직 칠한 곳이 없어요. 책에서 문장을 길게 누르거나 단어를 누르면 칠할 수 있어요</div>`}
       </div>`;
     }
     return "";

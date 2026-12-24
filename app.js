@@ -370,9 +370,11 @@ let POP = null; // { w, ctx, raw }
 function onWordClick(w, ctx, raw, anchor) {
   if (settings.clickSpeak) TTS.speak(raw);
   POP = { w, ctx, raw, k: anchor && anchor.closest && anchor.closest("#reader") ? anchor.dataset.k : null };
+  sentOff(); wordMark(POP.k ? anchor : null);
   renderPop(anchor);
 }
-function closePop() { POP = null; $("#pop").classList.remove("on"); $("#popBg").classList.remove("on"); }
+const wordMark = el => { document.querySelectorAll("#reader .tok.sel").forEach(x => x.classList.remove("sel")); if (el) el.classList.add("sel"); };
+function closePop() { POP = null; wordMark(null); $("#pop").classList.remove("on"); $("#popBg").classList.remove("on"); }
 function renderPop(anchor) {
   if (!POP) return;
   const pe = MAP.get(POP.w); if (pe) needDetail([pe], () => { if (POP && POP.w === pe.w) renderPop(anchor); });
@@ -395,7 +397,7 @@ function renderPop(anchor) {
       : `<div id="popEn" class="muted">${e ? "한국어 뜻은 준비 중이에요. 영어 뜻풀이 불러오는 중…" : "단어 목록(2만 개)에 없는 단어예요."}</div>`}
       ${ST.popHtml(e)}
     </div>
-    ${POP.ctx ? `<div class="pop-ctx"><b>이 문장에서</b> ${esc(POP.ctx)}${POP.k ? "" : ` <button class="icon-btn sm" data-say="${esc(POP.ctx)}" title="문장 듣기">${ic("vol")}</button>`}</div>` : ""}
+    ${POP.ctx ? `<div class="pop-ctx"><b>이 문장에서</b> ${esc(POP.ctx)} <button class="icon-btn sm" data-say="${esc(POP.ctx)}" title="문장 듣기">${ic("vol")}</button></div>` : ""}
     <div class="pop-actions">
       <button class="btn ${saved ? "" : "primary"}" data-act="pop-add">${saved ? "단어장에서 빼기" : "단어장에 담기"}</button>
       ${e ? `<button class="btn" data-act="pop-detail">자세히 보기</button>`
@@ -1765,7 +1767,7 @@ function renderReader() {
     </div>`;
     return;
   }
-  document.body.classList.add("rd-full");
+  document.body.classList.add("rd-full"); sentOff();
   const fam = ebFam(); loadEbFam(fam);
   const hide = EB.hasKo && koHidden(), wide = innerWidth >= 1000 && innerWidth > innerHeight;
   RD.sec = secOf(EB.pos.pi);
@@ -1799,7 +1801,7 @@ function renderReader() {
   if (READ.on) { const x = readSents()[READ.i]; if (x && rdPageOf(x) >= 0) x.classList.add("playing"); }
   ST.afterRender();
   rdFonts();
-  if (!local.get("vocab.rd.hint", 0)) { local.set("vocab.rd.hint", 1); setTimeout(() => toast("옆으로 밀면 다음 쪽, 위쪽 제목을 누르면 메뉴가 나와요"), 500); }
+  if (!local.get("vocab.rd.hint2", 0)) { local.set("vocab.rd.hint2", 1); setTimeout(() => toast("옆으로 밀면 다음 쪽 · 누르면 단어, 길게 누르면 문장 · 위쪽 제목은 메뉴"), 500); }
 }
 function rdLayout() {   // 크기를 다시 재고 읽던 위치의 쪽으로
   const { W, key } = rdStyle(RD.art, RD.sec); RD.W = W;
@@ -1852,6 +1854,7 @@ function rdFlip(d) {   // 손으로 넘김. 듣는 중이면 넘긴 쪽부터 �
   if (on && !edge) readStart();
 }
 function rdGo(d) {
+  sentOff();
   ST.sel = -1;
   const EASE = "transform .24s cubic-bezier(.2,.7,.3,1)", to = RD.pg + d;
   if (to >= 0 && to < RD.n) { RD.pg = to; RD.art.style.transition = EASE; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); return; }
@@ -1877,7 +1880,7 @@ function readStart() {
   READ.on = true; READ.i = i; READ.short = 0; readUi(); readLock(); readStep();
 }
 function readLock() { if (navigator.wakeLock && !READ.lock) navigator.wakeLock.request("screen").then(l => { if (READ.on) READ.lock = l; else l.release(); }).catch(() => {}); }   // 듣는 동안 화면이 꺼지면 소리도 끊기므로 켜 둠
-function readShow(pg) { if (pg === RD.pg || pg < 0 || pg >= RD.n) return; RD.pg = pg; RD.art.style.transition = "transform .24s cubic-bezier(.2,.7,.3,1)"; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); }
+function readShow(pg) { if (pg === RD.pg || pg < 0 || pg >= RD.n) return; sentOff(); RD.pg = pg; RD.art.style.transition = "transform .24s cubic-bezier(.2,.7,.3,1)"; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); }
 function readStep() {
   if (!READ.on || !RD.art || !RD.art.isConnected) { readEnd(); return; }
   const el = readSents()[READ.i];
@@ -1896,7 +1899,7 @@ function readStep() {
   }, true);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && READ.on) { READ.lock = null; readLock(); } });
-function rdMenu(on) { RD.menu = on ?? !RD.menu; const m = $("#rdMenu"), s = $(".rd-shade"); if (!m) return; m.hidden = s.hidden = !RD.menu; if (!RD.menu) toggleEbFamMenu(false); }
+function rdMenu(on) { sentOff(); RD.menu = on ?? !RD.menu; const m = $("#rdMenu"), s = $(".rd-shade"); if (!m) return; m.hidden = s.hidden = !RD.menu; if (!RD.menu) toggleEbFamMenu(false); }
 function rdFont(d) { const o = EB_FONTS.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).map(x => x[1]), at = o.indexOf(settings.ebFont ?? 2), n = o[Math.min(Math.max(at + d, 0), o.length - 1)]; if (n === (settings.ebFont ?? 2)) { toast(d > 0 ? "가장 큰 글자예요" : "가장 작은 글자예요"); return; } settings.ebFont = n; saveSettings(); renderReader(); }
 
 /* 손가락: 옆으로 밀면 넘기기, 두 손가락으로 벌리면 글자 크게. 왼쪽 끝 28px에서 시작한 밀기는 '뒤로 가기'라 건드리지 않음 */
@@ -1929,6 +1932,19 @@ function rdFont(d) { const o = EB_FONTS.map((v, i) => [v, i]).sort((a, b) => a[0
   };
   document.addEventListener("touchend", end); document.addEventListener("touchcancel", end);
   ["gesturestart", "gesturechange"].forEach(t => document.addEventListener(t, ev => { if (inView(ev.target)) ev.preventDefault(); }));
+  // 길게 누르기
+  let lp = null; const lpOff = () => { if (lp) clearTimeout(lp.t); lp = null; };
+  document.addEventListener("pointerdown", ev => {
+    if (!ev.isPrimary || ev.button || !inView(ev.target) || ST.mode) { lpOff(); return; }
+    const x = ev.clientX, y = ev.clientY, t = ev.target; lpOff();
+    lp = { x, y, hit: false, t: setTimeout(() => { const s = lp && sentAt(x, y, t); if (s && /[A-Za-z]/.test(s.dataset.ctx)) { lp.hit = true; g = null; const q = getSelection(); if (q) q.removeAllRanges(); sentPick(s); } }, 450) };
+  });
+  document.addEventListener("pointermove", ev => { if (lp && !lp.hit && Math.hypot(ev.clientX - lp.x, ev.clientY - lp.y) > 9) lpOff(); });
+  document.addEventListener("pointerup", () => { if (lp && lp.hit) RD.swallow = Date.now(); lpOff(); });
+  document.addEventListener("pointercancel", lpOff);
+  document.addEventListener("contextmenu", ev => { if (inView(ev.target) && matchMedia("(pointer:coarse)").matches) ev.preventDefault(); });
+  // 다른 곳을 누르면 문장 고르기 풀기(글자가 아닌 곳이면 풀기만 하고 끝)
+  window.addEventListener("click", ev => { if (!SENT.el || (RD.swallow && Date.now() - RD.swallow < 400) || (ev.target.closest && ev.target.closest("#sentBar"))) return; sentOff(); if (inView(ev.target) && !ev.target.closest(".tok")) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
   // 밀어 넘긴 직후의 click이 단어 창을 열지 않게
   window.addEventListener("click", ev => { if (ev.isTrusted && RD.swallow && Date.now() - RD.swallow < 400) { RD.swallow = 0; ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
   // 글이 없는 여백을 누르면 메뉴
@@ -1950,10 +1966,37 @@ function applyHl(art) {
     x.classList.toggle("mk-sent", !!all); if (all) x.style.setProperty("--mk", v.c); else x.style.removeProperty("--mk");
   });
 }
+function hlToggle(ks) {
+  const off = hlOn(ks); ks.forEach(k => { if (off) delete EB.ann.hl[k]; else EB.ann.hl[k] = { t: "hl", c: "#fde68a" }; });
+  ANN.save(); applyHl(RD.art);
+  const b = $("#stHlBtn b"), q = $("#stPanel"); if (b) b.textContent = ST.hlList().length; if (q && ST.panel === "hl") q.outerHTML = ST.panelHtml();
+}
+/* 길게 누르기(0.45초) = 문장 고르기: 고른 문장에 색을 입히고 문장 듣기·문장 형광펜 막대를 띄움. 짧게 누르면 단어 */
+const SENT = { el: null, ks: [], say: false };
+function sentOff() { if (!SENT.el) return false; if (SENT.say) TTS.stop(); SENT.el.classList.remove("selsent"); SENT.el = null; SENT.say = false; const b = $("#sentBar"); if (b) b.remove(); return true; }
+function sentPick(el) {
+  sentOff(); closePop(); SENT.el = el; SENT.ks = [...el.querySelectorAll(".tok[data-k]")].map(x => x.dataset.k); el.classList.add("selsent");
+  if (navigator.vibrate) navigator.vibrate(12);
+  sentBar();
+}
+function sentBar() {
+  if (!SENT.el || !SENT.el.isConnected) { sentOff(); return; }
+  let b = $("#sentBar"); if (!b) { b = document.createElement("div"); b.id = "sentBar"; b.setAttribute("role", "toolbar"); $("#rd").appendChild(b); }
+  const hl = hlOn(SENT.ks);
+  b.innerHTML = `<button data-act="sent-say" class="${SENT.say ? "on" : ""}" aria-pressed="${SENT.say}">${ic("vol")}문장 듣기</button><button data-act="sent-hl" class="${hl ? "on" : ""}" aria-pressed="${!!hl}">${ic("edit")}문장 형광펜</button>`;
+  const v = $("#rdView").getBoundingClientRect(), rs = [...SENT.el.getClientRects()].filter(r => r.width && r.left >= v.left - 2 && r.left < v.right - 2); if (!rs.length) return;
+  const low = rs.reduce((a, r) => r.bottom > a.bottom ? r : a), top = Math.min(...rs.map(r => r.top)), w = b.offsetWidth, h = b.offsetHeight;
+  let y = low.bottom + 10; if (y + h > innerHeight - 8) y = top - h - 10; if (y < 8) y = Math.max(8, innerHeight - h - 60);   // 아래에 자리가 없으면 위로
+  b.style.left = Math.min(Math.max(8, (low.left + low.right) / 2 - w / 2), innerWidth - w - 8) + "px"; b.style.top = y + "px";
+}
+function sentAt(x, y, t) {   // 누른 자리의 문장(줄 사이를 눌러도 가장 가까운 문장)
+  const s = t.closest(".sent"); if (s) return s; const p = t.closest("p[data-p]"); if (!p) return null;
+  let best = null, d = 40; p.querySelectorAll(".sent").forEach(q => { for (const r of q.getClientRects()) { const k = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); if (k < d) { d = k; best = q; } } }); return best;
+}
 const hlKeys = (k, sent) => { const t = document.querySelector(`#reader .tok[data-k="${k}"]`); if (!t) return []; return sent ? [...t.closest(".sent").querySelectorAll(".tok[data-k]")].map(x => x.dataset.k) : [k]; };
 const hlOn = ks => ks.length && ks.every(k => EB.ann.hl[k]);
 const hlBtn = (k, sent, t) => { const on = hlOn(hlKeys(k, sent)); return `<button class="btn sm ${on ? "on" : ""}" data-act="pop-hl" data-s="${sent}" aria-pressed="${!!on}">${t}</button>`; };
-const hlBtns = k => k && EB.ann && S.tab === "ebook" && EB.mode === "read" ? `<div class="pop-quick">${POP.ctx ? `<button class="btn sm" data-say="${esc(POP.ctx)}">${ic("vol")}문장 듣기</button>` : ""}${hlBtn(k, "1", "문장 형광펜")}${hlBtn(k, "", "단어 형광펜")}</div>` : "";
+const hlBtns = k => k && EB.ann && S.tab === "ebook" && EB.mode === "read" ? `<div class="pop-quick">${hlBtn(k, "", "단어 형광펜")}</div>` : "";   // 문장 것은 길게 누르면 나오는 막대(SENT)에
 
 /* ===== PC·폰·태블릿 동기화 (웹 버전에서만): 내가 넣은 책 + 형광펜·필기 ===== */
 const EBSync = {
@@ -2134,10 +2177,12 @@ document.addEventListener("click", ev => {
     case "eb-ko": { const m = local.get("vocab.ebook.ko", {}); m[EB.book.id] = !m[EB.book.id]; local.set("vocab.ebook.ko", m); renderReader(); break; }
     case "ko-peek": el.closest(".kow").classList.toggle("peek"); break;
     case "eb-filt": EB.filt = el.dataset.f; renderEbook(); { const on = $(".lib-chips .on"); if (on) on.parentNode.scrollLeft = on.offsetLeft - 60; } break;
-    case "pop-hl": {
-      const ks = hlKeys(POP.k, d.s), off = hlOn(ks);
-      ks.forEach(k => { if (off) delete EB.ann.hl[k]; else EB.ann.hl[k] = { t: "hl", c: "#fde68a" }; });
-      ANN.save(); applyHl(RD.art); renderPop(null); { const b = $("#stHlBtn b"), q = $("#stPanel"); if (b) b.textContent = ST.hlList().length; if (q && ST.panel === "hl") q.outerHTML = ST.panelHtml(); } break;
+    case "pop-hl": hlToggle(hlKeys(POP.k, d.s)); renderPop(null); break;
+    case "sent-hl": { if (!SENT.el) break; hlToggle(SENT.ks); sentBar(); break; }
+    case "sent-say": {
+      const el2 = SENT.el; if (!el2) break;
+      if (SENT.say) { TTS.stop(); SENT.say = false; sentBar(); break; }
+      TTS.one(el2.dataset.ctx, () => { SENT.say = false; sentBar(); }); SENT.say = true; sentBar(); break;
     }
     case "eb-spread": settings.ebSpread = !rdTwo(); saveSettings(); renderReader(); break;
     case "eb-read": { if (READ.on) TTS.stop(); else readStart(); break; }   // 메뉴는 열어 둬서 켜짐(색)을 보여 줌
