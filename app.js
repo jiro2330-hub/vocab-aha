@@ -1047,7 +1047,7 @@ function ebFamMenuHtml() {
 }
 function toggleEbFamMenu(open) {
   const box = $("#ebFamDD"); if (!box) return;
-  const menu = box.querySelector(".dd-menu");
+  const menu = $("#rdSheet .ebf-menu"); if (!menu) return;
   open = open ?? !box.classList.contains("open");
   if (open) famMore = false;
   box.classList.toggle("open", open);
@@ -1619,7 +1619,7 @@ async function openBook(meta, paras) {
   const p = ebPos()[meta.id];
   EB.page = p ? Math.min(p.page, EB.pages.length - 1) : 0;
   EB.pos = p && p.pi != null && p.pi < paras.length ? { pi: p.pi, ti: p.ti || 0 } : { pi: EB.pages[EB.page][0], ti: 0 };   // 예전 기록(쪽만 있음)은 그 쪽 첫 문단부터
-  EB.atEnd = false; RD.menu = false; RD.key = ""; EB.back = null;
+  EB.atEnd = false; RD.menu = false; RD.sheet = null; RD.key = ""; EB.back = null;
   EB.ann = await ANN.load(meta.id); EB.ann.und = EB.ann.und || {};
   ST.mode = null; ST.panel = null; ST.sel = -1; ST.coverage(meta.id, paras);
   HL.opened();
@@ -1734,8 +1734,54 @@ function renderEbook() {
    - 읽던 위치는 쪽 번호가 아니라 EB.pos = { pi: 문단, ti: 문단 안 단어 순번 }. 저장 기록에는 예전처럼 page/total(1,800자 기준)도 함께 둠(서재·홈 진행률)
    - 전체 쪽 수는 뒤에서 조금씩 세어 RD.cnt에 둠(그동안은 %로 보임) */
 const RD = { art: null, units: [], sec: 0, pg: 0, n: 1, W: 0, menu: false, cnt: {}, job: 0, key: "", swallow: 0 };
+/* 보기 설정: 배경·줄 간격·여백·정렬(기본은 모두 1안 '책처럼') */
+const RD_BG = [["white", "흰색", "#ffffff"], ["paper", "종이", "#f8f3e7"], ["green", "연녹", "#e9efe6"], ["night", "밤", "#17191c"]];
+const rdOpt = k => settings[k] ?? { ebBg: "white", ebLh: 1, ebPad: 1, ebAl: "left" }[k];
 const rdTwo = () => settings.ebSpread !== false && innerWidth >= 1000 && innerWidth > innerHeight;   // 넓은 화면은 두 쪽
 const rdSize = () => { const v = EB_FONTS[Math.min(Math.max(settings.ebFont ?? 2, 0), EB_FONTS.length - 1)]; return v * parseFloat(getComputedStyle(document.documentElement).fontSize) * (matchMedia("(min-width:821px) and (pointer:fine)").matches ? 1.0714 : 1); };
+/* ===================== 목차 =====================
+   장 제목을 본문에서 찾음. 규칙으로 안 잡히는 책만 TOC_FIX에 시작 문단(s)·제목 모양(re)을 적음 */
+const TOC_NUM = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty";
+const TOC_PART = new RegExp(`^(?:(?:book|part|volume)\\s+(?:the\\s+\\w+|[\\divxlc]+\\b|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|${TOC_NUM})\\b)|(?:first|second|third|fourth|fifth|sixth|seventh|eighth)\\s+(?:book|part|epilogue|period|narrative)\\b)`, "i");
+const TOC_CH = new RegExp(`^(?:(?:chapter|letter|stave|canto|act|scene|adventure)\\s+(?:[\\divxlc]+\\b|(?:the|${TOC_NUM})\\b)|(?:preface|introduction|prologue|epilogue|postscript|conclusion|finale|etymology)\\W*$|[IVXLC]+\\.?$|(?:[IVXLC]+|\\d{1,2})\\.\\s+[A-Z‘][^.]{2,60}\\.?$)`, "i");
+const TOC_BARE = new RegExp(`^(?:chapter\\s+\\S+|[IVXLC]+|\\d+|(?:book|part|volume)\\s+(?:the\\s+)?\\S+|stave \\S+)\\.?$`, "i");
+const TOC_FIX = {
+  "pd-huckleberryfinn": { s: 50 }, "pd-tomsawyer": { s: 39 }, "pd-donquixote": { s: 218 }, "pd-lesmiserables": { s: 100 }, "pd-littlewomen": { s: 7 }, "pd-middlemarch": { s: 27 }, "pd-mobydick": { s: 142 }, "pd-nostromo": { s: 35 }, "pd-themoonstone": { s: 16 },
+  "pd-scarletletter": { s: 40 }, "pd-ataleoftwocities": { s: 10 }, "pd-waroftheworlds": { s: 8 }, "pd-crimeandpunishment": { s: 14 }, "pd-warandpeace": { s: 385 },
+  "pd-blackbeauty": { s: 14, re: /^\d\d [A-Z]/ }, "pd-dubliners": { s: 19, re: /^[A-Z][A-Z ]{3,40}$/ }, "pd-grimm": { s: 4, re: /^\d{1,3} [A-Z]/ },
+  "pd-junglebook": { s: 4, re: /^(?:Mowgli’s Brothers|Kaa’s Hunting|“?Tiger! Tiger!”?|The White Seal|“?Rikki-Tikki-Tavi”?|Toomai of the Elephants|Her Majesty’s Servants)$/i },
+  "pd-memoirsofsherlockholmes": { s: 2, re: /^Adventure [IVX]+\./ }, "pd-returnofsherlockholmes": { s: 17, re: /^THE ADVENTURE OF/ }, "pd-sleepyhollow": { s: 0, re: /^POSTSCRIPT/ },
+  "pd-pilgrimsprogress": { s: 6, re: /^(?:The Author's Apology for his Book|In the Similitude of a Dream|THE CONCLUSION\.?|CONCLUSION\.?)$/i },
+  "pd-talesofterrorandmystery": { s: 8, re: /^(?:Tales of (?:Terror|Mystery)|The (?:Horror of the Heights|Leather Funnel|New Catacomb|Case of Lady Sannox|Terror of Blue John Gap|Brazilian Cat|Lost Special|Beetle-Hunter|Man with the Watches|Japanned Box|Black Doctor|Jew's Breastplate))$/, part: /^Tales of/ },
+  "pd-treasureisland": { s: 21, re: /^(?:PART [A-Z]+--|\d{1,2}$)/, part: /^PART/ }, "pd-ulysses": { s: 2, re: /^(?:— I+ —|\[ \d+ \])$/, part: /^—/, name: t => t.replace(/^\[ (\d+) \]$/, "Episode $1").replace(/^— (I+) —$/, "Part $1") },
+  "pd-wizardofoz": { s: 3, re: /^(?:Introduction$|\d+\. )/ }, "pd-windinthewillows": { s: 5, re: /^[IVX]+\. / }
+};
+function tocOf(id, title, paras) {
+  const fix = TOC_FIX[id] || {}, key = s => s.toLowerCase().replace(/^the /, "").replace(/[^a-z0-9가-힣]/g, ""), bt = key(title || "");
+  const caps = p => /[A-Z]{3}/.test(p) && !/[a-z]/.test(p), NOISE = /^(?:contents|by |illustrat|new york|london|the end\b|end of|table of|finis\b|enlarge|dedication)/i;
+  const find = loose => {
+    const h = [], out = [];
+    for (let i = fix.s || 0; i < paras.length; i++) {
+      const t = paras[i].trim(); if (!t || t.length > 150) continue;
+      if (fix.re) { if (fix.re.test(t)) h.push({ i, t, part: !!(fix.part && fix.part.test(t)), len: 1e4 }); continue; }
+      if (/^["“'(*[]/.test(t) || /\bpart\b.*\bpart\b/i.test(t) || NOISE.test(t) || key(t) === bt || !key(t)) continue;
+      const part = TOC_PART.test(t); if (part || TOC_CH.test(t) || (loose && t.length <= 90 && caps(t))) h.push({ i, t, part });
+    }
+    h.forEach((x, a) => {
+      const nx = h[a + 1], end = nx ? nx.i : paras.length; if (!x.len) { x.len = 0; for (let q = x.i + 1; q < end && x.len < 400; q++) x.len += paras[q].length; }
+    });
+    h.forEach((x, a) => { const y = h[a + 1]; if (x.len >= 400) out.push(x); else if (y && y.i - x.i <= 5 && (x.part || /^(?:pro|epi)logue/i.test(x.t)) && (h.slice(a + 1, a + 4).some(z => z.len >= 400))) out.push({ ...x, part: true }); });
+    return out;
+  };
+  let r = find(false); if (!fix.re && r.filter(x => !x.part).length < 3) r = find(true);
+  const cap = w => /^[A-Z“‘'"(]/.test(w);
+  return r.map(x => {
+    let t = x.t; const y = (paras[x.i + 1] || "").trim(), ws = y.split(" ");
+    if (TOC_BARE.test(t) && y && y.length <= 110 && !/^["“]/.test(y) && !NOISE.test(y) && !TOC_PART.test(y) && !TOC_CH.test(y) && (caps(y) || (!/["”!?,;:]$/.test(y) && ws.filter(cap).length >= ws.length / 2))) t = t.replace(/\.$/, "") + ". " + y;
+    t = t.replace(/\s*-{2,}\s*/g, " — ");
+    return { pi: x.i, t: fix.name ? fix.name(t) : t, part: x.part };
+  });
+}
 function makeSecs(paras) {
   const secs = [], LIM = 45000; let start = 0, size = 0, prose = false;
   const cut = i => { if (i > start) { secs.push([start, i]); start = i; size = 0; prose = false; } };
@@ -1755,6 +1801,7 @@ function rdPrepare() {   // 책을 열거나 본문이 바뀌었을 때
   EB.pages = paginate(EB.paras); EB.secs = makeSecs(EB.paras);
   EB.cum = [0]; EB.paras.forEach((p, i) => EB.cum.push(EB.cum[i] + p.length + 1));
   RD.cnt = {}; RD.job++;
+  EB.toc = tocOf(EB.book.id, EB.book.title, EB.paras);
 }
 const chunkOf = pi => { const n = EB.pages.findIndex(([a, b]) => pi >= a && pi < b); return n < 0 ? 0 : n; };
 const secOf = pi => { const n = EB.secs.findIndex(([a, b]) => pi >= a && pi < b); return n < 0 ? 0 : n; };
@@ -1764,12 +1811,12 @@ function paraHtml(i, plain) {
 }
 const secHtml = (s, plain) => { const [a, b] = EB.secs[s]; let h = ""; for (let i = a; i < b; i++) h += paraHtml(i, plain); return h; };
 function rdStyle(art, s) {   // 쪽 나누기에 필요한 크기를 정하고 묶음에 입힘
-  const v = $("#rdView"), W = v.clientWidth, H = v.clientHeight, two = rdTwo(), fs = rdSize(), lh = Math.round(fs * (W < 600 ? 1.6 : 1.65));
-  const pad = W < 600 ? 22 : two ? Math.round(W * .035) + 12 : Math.max(44, Math.round((W - Math.min(W - 88, fs * 34)) / 2));
+  const v = $("#rdView"), W = v.clientWidth, H = v.clientHeight, two = rdTwo(), fs = rdSize(), lh = Math.round(fs * ([1.42, 1.6, 1.85][rdOpt("ebLh")] + (W < 600 ? 0 : .05))), pd = rdOpt("ebPad");
+  const pad = W < 600 ? [14, 22, 34][pd] : two ? Math.round(W * [.02, .035, .055][pd]) + 12 : Math.max(44, Math.round((W - Math.min(W - 88, fs * [40, 34, 28][pd])) / 2));
   const [a, b] = EB.secs[s];
   art.className = "reader" + (isVerse(EB.paras.slice(a, b)) ? " verse" : "");
   Object.assign(art.style, { fontSize: fs + "px", lineHeight: lh + "px", fontFamily: ebFam()[2], width: W - pad * 2 + "px", height: Math.max(lh * 3, Math.floor(H / lh) * lh) + "px", marginLeft: pad + "px", columnCount: two ? 2 : 1, columnGap: pad * 2 + "px" });
-  return { W, key: [ebFam()[0], fs, W, H, two, EB.hasKo && koHidden() ? 1 : 0].join("|") };
+  return { W, key: [ebFam()[0], fs, W, H, two, EB.hasKo && koHidden() ? 1 : 0, lh, pd, rdOpt("ebAl")].join("|") };
 }
 function rdPages(art, W) {   // 마지막 글자가 있는 단으로 쪽 수를 앎
   const last = art.lastElementChild; if (!last) return 1;
@@ -1792,6 +1839,27 @@ function rdKeepPos() {   // 지금 쪽의 첫 단어를 읽던 위치로
 }
 const onPage = el => { const v = $("#rdView"); if (!v) return false; const b = v.getBoundingClientRect(); return [...el.getClientRects()].some(r => r.width && r.left >= b.left - 2 && r.left < b.right - 2); };
 
+const tocNow = () => { let k = -1; EB.toc.forEach((x, i) => { if (x.pi <= EB.pos.pi) k = i; }); return k; };
+function rdSheetHtml(fam, wide) {   // 아래에서 올라오는 창: 목차 / 보기
+  if (!RD.sheet) return "";
+  const x = `<button class="pop-x" data-act="rd-sheet" data-p="" aria-label="닫기">${ic("x")}</button>`;
+  if (RD.sheet === "toc") {
+    const now = tocNow(), T = EB.cum[EB.cum.length - 1] || 1;
+    return `<div class="rd-shade" data-act="rd-sheet" data-p=""></div><div class="rd-sheet toc" id="rdSheet" role="dialog" aria-label="목차"><div class="rd-sh"><b>목차</b>${x}</div>
+      <div class="rd-toc" lang="en">${EB.toc.map((c, i) => `<button class="${c.part ? "part" : ""} ${i === now ? "on" : ""}" data-act="toc-go" data-i="${i}" ${i === now ? 'aria-current="true"' : ""}><span>${esc(c.t)}</span><small>${Math.round(EB.cum[c.pi] / T * 100)}%</small></button>`).join("")}</div></div>`;
+  }
+  const seg = (k, opts) => `<div class="st-seg" role="group">${opts.map(([v, l]) => `<button data-act="rd-opt" data-k="${k}" data-v="${v}" class="${String(rdOpt(k)) === String(v) ? "on" : ""}" aria-pressed="${String(rdOpt(k)) === String(v)}">${l}</button>`).join("")}</div>`;
+  return `<div class="rd-shade clear" data-act="rd-sheet" data-p=""></div><div class="rd-sheet" id="rdSheet" role="dialog" aria-label="보기"><div class="rd-sh"><b>보기</b>${x}</div>
+    <div class="rd-vr"><span>글자</span><div class="rd-fs"><div class="dd eb-fam-dd" id="ebFamDD"><button class="btn sm dd-btn eb-fam" data-act="eb-fam-menu" title="글씨체 고르기" style="font-family:${fam[2].replace(/"/g, "'")}"><span class="fam-nm">${fam[1].replace(" (기본)", "")}</span> <span class="dd-car">▾</span></button></div>
+      <button class="btn sm" data-act="eb-font" data-d="-1" aria-label="글자 작게">A−</button><button class="btn sm" data-act="eb-font" data-d="1" aria-label="글자 크게">A+</button></div></div>
+    <div class="dd-menu ebf-menu" hidden></div>
+    <div class="rd-vr"><span>배경</span><div class="rd-bgs" role="group">${RD_BG.map(([k, l, c]) => `<button data-act="rd-opt" data-k="ebBg" data-v="${k}" class="${rdOpt("ebBg") === k ? "on" : ""}" aria-pressed="${rdOpt("ebBg") === k}"><i style="background:${c}"></i>${l}</button>`).join("")}</div></div>
+    <div class="rd-vr"><span>줄 간격</span>${seg("ebLh", [[0, "좁게"], [1, "보통"], [2, "넓게"]])}</div>
+    <div class="rd-vr"><span>여백</span>${seg("ebPad", [[0, "좁게"], [1, "보통"], [2, "넓게"]])}</div>
+    <div class="rd-vr"><span>정렬</span>${seg("ebAl", [["left", "왼쪽"], ["just", "양쪽"]])}</div>
+    ${wide ? `<div class="rd-vr"><span>펼침</span><div class="st-seg"><button data-act="eb-spread" data-v="1" class="${rdTwo() ? "" : "on"}">한 쪽</button><button data-act="eb-spread" data-v="2" class="${rdTwo() ? "on" : ""}">두 쪽</button></div></div>` : ""}
+  </div>`;
+}
 function renderReader() {
   const el = $("#view-ebook");
   if (EB.edit) {
@@ -1805,13 +1873,13 @@ function renderReader() {
     </div>`;
     return;
   }
-  document.body.classList.add("rd-full"); sentOff();
+  document.body.classList.add("rd-full"); document.body.dataset.rdbg = rdOpt("ebBg"); sentOff();
   const fam = ebFam(); loadEbFam(fam);
   const hide = EB.hasKo && koHidden(), wide = innerWidth >= 1000 && innerWidth > innerHeight;
   RD.sec = secOf(EB.pos.pi);
   el.innerHTML = `<div class="rd ${ST.mode ? "docked" : ""}" id="rd">
     <div class="rd-head" data-act="rd-menu"><span>${esc(EB.book.title)}</span><button class="rd-more" data-act="rd-menu" aria-label="메뉴 열기">${ic("set")}</button></div>
-    <div class="rd-view" id="rdView"><div id="reader" class="eb-pages look-new ${EB.book.mine ? "gap" : ""} fam-${fam[0]} ${hide ? "hideko" : ""}"><article class="reader" lang="en">${secHtml(RD.sec)}</article></div></div>
+    <div class="rd-view" id="rdView"><div id="reader" class="eb-pages look-new ${rdOpt("ebAl") === "just" ? "just" : ""} ${EB.book.mine ? "gap" : ""} fam-${fam[0]} ${hide ? "hideko" : ""}"><article class="reader" lang="en">${secHtml(RD.sec)}</article></div></div>
     ${ST.mode ? `<div class="rd-dock">${ST.dockHtml()}</div>` : ""}
     <div class="rd-foot">${EB.back ? `<button class="rd-back" id="rdBack" data-act="rd-back">읽던 곳</button>` : ""}<button data-act="eb-prev" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="rdPg" data-act="rd-menu"></span><button data-act="eb-next" aria-label="다음 쪽">${ic("next")}</button><button class="rd-stop" id="rdStop" data-act="eb-read" ${READ.on ? "" : "hidden"}>${ic("stop")}멈추기</button></div>
     <div class="rd-shade" data-act="rd-menu" ${RD.menu ? "" : "hidden"}></div>
@@ -1820,18 +1888,18 @@ function renderReader() {
       <div class="rd-seek"><input type="range" id="ebSlider" min="0" max="1000" value="${rdPermil()}" aria-label="책 안에서 이동"><span class="eb-pg" id="rdPct">${Math.round(rdPermil() / 10)}%</span></div>
       <div class="eb-top eb-more rd-row">
         <button class="btn sm ${READ.on ? "on" : ""}" data-act="eb-read" id="rdRead" aria-pressed="${READ.on}">${ic("vol")}듣기</button>
-        <div class="dd eb-fam-dd" id="ebFamDD"><button class="btn sm dd-btn eb-fam" data-act="eb-fam-menu" title="글씨체 고르기" style="font-family:${fam[2].replace(/"/g, "'")}"><span class="fam-nm">${fam[1].replace(" (기본)", "")}</span> <span class="dd-car">▾</span></button><div class="dd-menu ebf-menu" hidden></div></div>
-        <button class="btn sm" data-act="eb-font" data-d="-1" title="글자 작게">A−</button>
-        <button class="btn sm" data-act="eb-font" data-d="1" title="글자 크게">A+</button>
+        ${EB.toc.length ? `<button class="btn sm" data-act="rd-sheet" data-p="toc">${ic("toc")}목차</button>` : ""}
+        <button class="btn sm" data-act="rd-sheet" data-p="view"><span class="aa">가</span>보기</button>
       </div>
-      ${wide || EB.hasKo || (EB.book.mine && !EB.book.ocr) ? `<div class="eb-top">
-        ${wide ? `<button class="btn sm ${rdTwo() ? "on" : ""}" data-act="eb-spread">두 쪽</button>` : ""}
+      ${EB.hasKo || (EB.book.mine && !EB.book.ocr) ? `<div class="eb-top">
         ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
         ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">내보내기</button>` : ""}
       </div>` : ""}
       ${ST.barHtml()}
     </div>
+    ${rdSheetHtml(fam, wide)}
   </div>`;
+  if (RD.sheet === "toc") { const c = $("#rdSheet .on"); if (c) c.scrollIntoView({ block: "center" }); }
   RD.art = $("#reader article");
   RD.art.querySelectorAll("p[data-p]").forEach(p => { p.querySelectorAll(".tok").forEach((t, i) => { t.dataset.k = p.dataset.p + ":" + i; }); prettyMarks(p); });
   applyHl(RD.art);
@@ -2184,7 +2252,7 @@ function setTab(tab, fromBack) {
 document.addEventListener("click", ev => {
   if (ev.target.closest("#setX") || (ev.target.isConnected && !ev.target.closest("#settings,[data-act=settings]"))) $("#settings").classList.remove("on");
   if (DD && !ev.target.closest(".dd")) { DD = null; ddRerender(); }
-  if (!ev.target.closest("#ebFamDD")) toggleEbFamMenu(false);
+  if (!ev.target.closest("#ebFamDD,.ebf-menu")) toggleEbFamMenu(false);
   if (POP && !ev.target.closest("#pop")) { closePop(); if (!ev.target.closest("[data-say]")) return; }
   const el = ev.target.closest("[data-say],[data-act],[data-cat],[data-tab],[data-choice],[data-wbf],[data-goto],[data-del],[data-book],[data-ebdel],.item");
   if (!el || el === document.body) return;   // body의 data-tab(현재 탭 표시)에 걸려 아무 곳이나 눌러도 탭을 다시 그리던 문제 막음
@@ -2221,13 +2289,16 @@ document.addEventListener("click", ev => {
     case "eb-prev": rdFlip(-1); break;
     case "eb-next": rdFlip(1); break;
     case "rd-menu": rdMenu(); break;
+    case "rd-sheet": RD.sheet = d.p || null; RD.menu = false; renderReader(); break;
+    case "rd-opt": settings[d.k] = /^\d$/.test(d.v) ? +d.v : d.v; saveSettings(); renderReader(); break;
+    case "toc-go": { const c = EB.toc[+d.i]; if (!c) break; RD.sheet = null; if (!EB.back && (EB.pos.pi || EB.pos.ti)) EB.back = { pi: EB.pos.pi, ti: EB.pos.ti, n: 0 }; rdTo(c.pi); break; }
     case "rd-back": { const b = EB.back; EB.back = null; if (b) rdTo(b.pi, b.ti); break; }
     case "wb-tab": S.wbTab = d.v; clearArmed = false; renderWordbook(); break;
     case "hl-go": HL.go(d.b, +d.i); break;
     case "hl-del": HL.del(d.b, +d.i); break;
     case "eb-fam-menu": toggleEbFamMenu(); break;
     case "eb-fam-pick": settings.ebFam = d.f; saveSettings(); renderReader(); break;
-    case "eb-fam-more": { famMore = true; const m = $("#ebFamDD .dd-menu"); if (m) m.innerHTML = ebFamMenuHtml(); break; }
+    case "eb-fam-more": { famMore = true; const m = $("#rdSheet .ebf-menu"); if (m) m.innerHTML = ebFamMenuHtml(); break; }
     case "eb-font": rdFont(+d.d); break;
     case "cam-shot": camInput("shot").click(); break;
     case "cam-pick": camInput("pick").click(); break;
@@ -2279,7 +2350,7 @@ document.addEventListener("click", ev => {
       if (SENT.say) { TTS.stop(); SENT.say = false; sentBar(); break; }
       TTS.one(el2.dataset.ctx, () => { SENT.say = false; sentBar(); }); SENT.say = true; sentBar(); break;
     }
-    case "eb-spread": settings.ebSpread = !rdTwo(); saveSettings(); renderReader(); break;
+    case "eb-spread": settings.ebSpread = d.v === "2"; saveSettings(); renderReader(); break;
     case "eb-read": { if (READ.on) TTS.stop(); else readStart(); break; }   // 메뉴는 열어 둬서 켜짐(색)을 보여 줌
     case "pop-add": {
       const w = POP.w;
@@ -2498,6 +2569,7 @@ function goBack() {
   if (POP) { closePop(); return true; }
   if ($("#settings").classList.contains("on")) { $("#settings").classList.remove("on"); return true; }
   if (S.tab === "home" && typeof Home !== "undefined" && Home.back()) return true;
+  if (S.tab === "ebook" && EB.mode === "read" && RD.sheet && !EB.edit) { RD.sheet = null; renderReader(); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && RD.menu && !EB.edit) { rdMenu(false); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && EB.from) { const f = EB.from; EB.from = null; EB.mode = "lib"; TTS.stop(); setTab(f, true); return true; }
   if (S.tab === "ebook" && EB.mode === "read") { EB.edit = false; TTS.stop(); ST.mode = null; ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); return true; }
@@ -2560,4 +2632,10 @@ document.addEventListener("click", ev => { if (ev.target.closest("#tutAgain")) {
     const t = ev.target;
     if (!p.contains(t) || (p.scrollHeight <= p.clientHeight + 1 && t.type !== "range")) ev.preventDefault();
   }, { passive: false });
+})();
+
+/* 책 배경에 맞춰 휴대폰 위쪽 상태 막대 색도 바꿈 */
+(function () {
+  const m = document.querySelector('meta[name="theme-color"]'), base = m && m.content; if (!m) return;
+  new MutationObserver(() => { const b = document.body, c = b.classList.contains("rd-full") ? (RD_BG.find(x => x[0] === b.dataset.rdbg) || RD_BG[0])[2] : base; if (m.content !== c) m.content = c; }).observe(document.body, { attributes: true, attributeFilter: ["class", "data-rdbg"] });
 })();
