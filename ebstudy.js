@@ -55,9 +55,8 @@ const ST = {
   },
   // 모르는 단어 표시: 새 모양에서는 같은 단어를 한 쪽에서 처음 한 번만
   markUnk() {
-    const once = !isOldLook();
     document.querySelectorAll("#reader article").forEach(a => { const seen = new Set();
-      a.querySelectorAll(".tok").forEach(t => { const u = this.unkTok(t) && !(once && seen.has(t.dataset.w)); if (u) seen.add(t.dataset.w); t.classList.toggle("unk", u); }); });
+      a.querySelectorAll(".tok").forEach(t => { const u = this.unkTok(t) && !seen.has(t.dataset.w); if (u) seen.add(t.dataset.w); t.classList.toggle("unk", u); }); });
   },
   refreshMarks() {
     this.findNames();
@@ -87,7 +86,8 @@ const ST = {
   /* 지금 보이는 쪽의 모르는 단어 (많이 쓰는 순) */
   pageUnk() {
     const out = new Map();
-    document.querySelectorAll("#reader .sent").forEach(s => s.querySelectorAll(".tok").forEach(t => {
+    document.querySelectorAll("#reader .sent").forEach(s => onPage(s) && s.querySelectorAll(".tok").forEach(t => {
+      if (!onPage(t)) return;
       const w = t.dataset.w; if (!out.has(w) && this.unkTok(t)) out.set(w, s.dataset.ctx);
     }));
     return [...out].map(([w, ctx]) => ({ w, ctx, e: MAP.get(w) })).sort((a, b) => a.e.rank - b.e.rank);
@@ -130,10 +130,9 @@ const ST = {
     if (this.panel === "unclear") {
       const und = (EB.ann && EB.ann.und) || {};
       const ps = Object.keys(und).filter(k => und[k] === 2).map(Number).sort((a, b) => a - b);
-      const pgOf = i => EB.pages.findIndex(([a, b]) => i >= a && i < b);
       return `<div class="panel st-panel" id="stPanel">
         <div class="st-ph"><b>애매했던 문단 ${ps.length}개</b><span class="muted">다시 읽고 이해되면 ✓를 눌러요</span><button class="pop-x" data-act="st-panel" data-p="unclear" title="닫기">${ic("x")}</button></div>
-        ${ps.map(i => `<div class="st-un"><button class="st-unp" data-act="st-jump" data-p="${i}"><span class="muted">${pgOf(i) + 1}쪽</span> ${esc(EB.paras[i].slice(0, 140))}${EB.paras[i].length > 140 ? "…" : ""}</button>
+        ${ps.map(i => `<div class="st-un"><button class="st-unp" data-act="st-jump" data-p="${i}"><span class="muted">${Math.round(EB.cum[i] / EB.cum[EB.cum.length - 1] * 100)}%</span> ${esc(EB.paras[i].slice(0, 140))}${EB.paras[i].length > 140 ? "…" : ""}</button>
           <button class="btn sm" data-act="st-und" data-p="${i}" data-v="1">이해함</button></div>`).join("") || `<div class="muted">애매한 문단이 없어요</div>`}
       </div>`;
     }
@@ -158,9 +157,16 @@ const ST = {
         <button class="btn sm" data-act="st-sent" data-d="1">다음</button>
       </div></div>`;
   },
-  sents() { return [...document.querySelectorAll("#reader .sent")].filter(x => /[A-Za-z]/.test(x.dataset.ctx)); },
+  sents() { return [...document.querySelectorAll("#reader .sent")].filter(x => /[A-Za-z]/.test(x.dataset.ctx) && onPage(x)); },
   redock() { const d = document.querySelector(".st-dock"); if (d) d.outerHTML = this.dockHtml(); document.querySelectorAll("#reader .sent").forEach(x => x.classList.remove("stsel")); const s = this.sents()[this.sel]; if (s) s.classList.add("stsel"); },
 
+  /* 쪽을 넘긴 뒤(본문은 그대로, 보이는 쪽만 바뀜) */
+  afterPage() {
+    const b = $("#stNewBtn"); if (b) b.innerHTML = `새 단어 <b>${settings.ebUnk || this.panel === "new" ? this.pageUnk().length : "…"}</b>`;
+    if (this.panel === "new") { const p = $("#stPanel"); if (p) p.outerHTML = this.panelHtml(); }
+    this.redock();
+    const key = EB.book.id + "|" + EB.page; if (key !== this.pageKey) { this.pageKey = key; this.pageT0 = Date.now(); } this.lastAct = Date.now();
+  },
   /* 읽기 화면을 그린 뒤 */
   afterRender() {
     const r = $("#reader"); if (!r) return;
@@ -220,9 +226,8 @@ const ST = {
     ANN.save(); renderReader();
   },
   jump(i) {
-    const pg = EB.pages.findIndex(([a, b]) => i >= a && i < b); if (pg < 0) return;
-    this.panel = null; ebGo(pg);
-    setTimeout(() => { const p = document.querySelector(`#reader p[data-p="${i}"]`); if (p) { p.scrollIntoView({ behavior: "smooth", block: "center" }); p.classList.add("flash"); setTimeout(() => p.classList.remove("flash"), 1600); } }, 60);
+    this.panel = null; RD.menu = false; rdTo(i);
+    const p = document.querySelector(`#reader p[data-p="${i}"]`); if (p) { p.classList.add("flash"); setTimeout(() => p.classList.remove("flash"), 1600); }
   },
 
   /* ---------- 읽은 시간·연속 학습일 ---------- */
@@ -238,9 +243,9 @@ const ST = {
     const dwell = Date.now() - this.pageT0;
     if (dwell >= 10000) {
       bk.seen = bk.seen || {};
-      const shown = isSpread() ? [EB.page, EB.page + 1] : [EB.page];
+      const shown = [EB.page];
       for (const n of shown) if (EB.pages[n] && bk.seen[n] !== t) { bk.seen[n] = t; const [a, b] = EB.pages[n]; this.day(t).w += countWords(EB.paras.slice(a, b)); }
-      const last = shown[shown.length - 1] >= EB.pages.length - 1;
+      const last = EB.atEnd;
       if (last && !bk.done) { bk.done = Date.now(); if (EB.pages.length >= 3) this.doneCard(); }
     }
     this.saveStats();
@@ -606,8 +611,8 @@ document.addEventListener("click", ev => {
     }
     case "st-rate": settings.rate = Math.round(Math.min(1.4, Math.max(0.5, settings.rate + (+d.d) * 0.1)) * 10) / 10; saveSettings();
       $("#rate").value = settings.rate; $("#rateVal").textContent = settings.rate.toFixed(1) + "x"; $("#stRate").textContent = settings.rate.toFixed(1) + "x"; break;
-    case "st-mode": TTS.stop(); ST.clearRec(); ST.mode = ST.mode === d.m ? null : d.m; ST.sel = -1; renderReader(); break;
-    case "st-sent": { const n = ST.sents().length; if (!n) break; ST.sel = Math.min(Math.max(ST.sel + (+d.d), 0), n - 1); ST.clearRec(); ST.redock(); const s = ST.sents()[ST.sel]; s.scrollIntoView({ behavior: "smooth", block: "center" }); if (ST.mode === "shadow") ST.play(); break; }
+    case "st-mode": TTS.stop(); RD.menu = false; ST.clearRec(); ST.mode = ST.mode === d.m ? null : d.m; ST.sel = -1; renderReader(); break;
+    case "st-sent": { const n = ST.sents().length; if (!n) break; if (ST.sel >= 0 && ST.sel + (+d.d) >= n && !EB.atEnd) { rdFlip(1); ST.sel = 0; } else ST.sel = Math.min(Math.max(ST.sel + (+d.d), 0), n - 1); ST.clearRec(); ST.redock(); const s = ST.sents()[ST.sel]; if (ST.mode === "shadow") ST.play(); break; }
     case "st-play": ST.play(); break;
     case "st-rec": ST.rec(); break;
     case "st-mine": ST.mine(); break;
