@@ -364,6 +364,7 @@ function refreshSaved() {
   const hb = $("#addHead");
   if (hb && S.sel) { hb.textContent = wb[S.sel] ? "단어장에 있음" : "단어장에 담기"; hb.classList.toggle("primary", !wb[S.sel]); }
   if (S.tab === "wb") renderWordbook();
+  if (S.tab === "home" && typeof Home !== "undefined") Home.saved();
 }
 /* ===================== 단어 설명 창 ===================== */
 let POP = null; // { w, ctx, raw }
@@ -721,7 +722,7 @@ function srsRate(w, r) {
   const due = r === 0 ? now + 60e3 : r === 1 ? now + 10 * 60e3 : now + SRS_DAYS[b] * 864e5;
   srs[w] = { b, d: due, n: cur.n + 1, t: now }; srsSave();
 }
-const srsLabel = w => { const x = srs[w]; if (!x) return "처음 보는 카드"; if (x.b === 0) return "다시 볼 카드"; return `복습 ${x.b}단계 · ${x.d > Date.now() ? Math.ceil((x.d - Date.now()) / 864e5) + "일 뒤 복습" : "복습할 때"}`; };
+const srsLabel = w => { const x = srs[w]; if (!x) return "처음 보는 카드"; if (x.b === 0) return "다시 볼 카드"; if (x.d - Date.now() > 3e11) return "외운 단어"; return `복습 ${x.b}단계 · ${x.d > Date.now() ? Math.ceil((x.d - Date.now()) / 864e5) + "일 뒤 복습" : "복습할 때"}`; };
 function renderFlash() {
   const el = $("#view-flash");
   const srcSel = srcDd("fcSrc", FC.src) + lvDd("fcLv", FC.src);
@@ -784,14 +785,26 @@ const QZ = { src: "filter", qs: [], i: 0, score: 0, picked: null, wrong: [], aut
 function startQuiz() {
   if (QZ.src === "ctx") { QZ.qs = ST.ctxQs(QZ.book); QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = []; renderQuiz(); return; }
   // 단어장이 아니면 정리된 단어(토목·민감어 거른 홈 단어)에서만 출제
-  const pool = (QZ.src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean).filter(e => lvOk(e, S.lv)) : filtered().filter(e => e.lite && e.lite.h)).filter(hasKo);
+  const pool = (QZ.src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean).filter(e => lvOk(e, S.lv)) : filtered().filter(e => e.lite && e.lite.h && (!Home.basic(e.w) || gapSet(e.w)))).filter(hasKo);
   const others = ENTRIES.filter(hasKo);
   const pick = shuffle([...pool]).slice(0, 10);
   if (needDetail(pick, () => buildQuiz(pick, others))) { $("#view-quiz").innerHTML = `<div class="panel empty">문제 준비 중…</div>`; return; }
   buildQuiz(pick, others);
 }
+/* 기본 단어(in, because, my …)는 뜻을 묻지 않고 예문 빈칸으로만. 보기는 넣어도 말이 되는 것이 없도록 묶음을 손으로 정함 */
+const GAP_SETS = [["what", "who", "where", "why", "how", "when"], ["my", "your", "his", "our", "their"], ["me", "him", "us", "them"], ["and", "but", "because", "if"],
+  ["from", "with", "about", "of"]];
+const GAP_BAD = { in: ["of", "from", "about"], on: ["of", "from", "about"], at: ["of", "with", "about"], for: ["in", "of", "by"], with: ["of", "from", "into"], about: ["at", "by", "into"], of: ["with", "at", "by"], to: ["of", "with", "about"], by: ["in", "about", "of"], into: ["of", "about", "for"], off: ["of", "in", "to"], more: ["very", "too", "much"], every: ["many", "all", "both"], many: ["much", "every", "a"], both: ["every", "each", "much"], or: ["because", "but", "if"], should: ["did", "was", "has"], her: ["my", "your", "our"], these: ["this", "that", "a"], those: ["this", "that", "a"], this: ["these", "those", "many"] };
+function gapSet(w) { if (GAP_BAD[w]) return GAP_BAD[w]; const g = GAP_SETS.find(x => x.includes(w) && x.length > 3); return g ? g.filter(x => x !== w) : null; }
+function gapQ(e) {
+  const re = new RegExp("(^|[^A-Za-z'’])" + e.w + "(?![A-Za-z'’])", "gi"), exs = exOf(e).filter(x => x[1] && (x[0].match(re) || []).length === 1);
+  if (!exs.length) return null;
+  const ex = exs[Math.floor(Math.random() * exs.length)], choices = shuffle([e.w, ...shuffle([...gapSet(e.w)]).slice(0, 3)]);
+  return { e, type: "gap", choices, ans: choices.indexOf(e.w), ex, sent: ex[0].replace(re, "$1_____") };
+}
 function buildQuiz(pick, others) {
   QZ.qs = pick.map(e => {
+    if (QZ.src !== "wb" && Home.basic(e.w)) return gapQ(e);
     // 오답은 홈과 같은 규칙(같은 품사·뜻 모양·비슷한 빈도, 민감어 제외), 정답·오답 모두 20자 이내 같은 짧은 뜻
     const H2 = typeof Home !== "undefined" && Home.distract;
     const sk = x => H2 ? Home.qOf(x.w) : shortKo(mainKo(x));
@@ -800,7 +813,7 @@ function buildQuiz(pick, others) {
     const choices = shuffle([right, ...wrongs]);
     const exs = exOf(e);
     return { e, choices, ans: choices.indexOf(right), ex: exs[Math.floor(Math.random() * exs.length)] };
-  });
+  }).filter(Boolean);
   QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = [];
   renderQuiz();
 }
@@ -830,12 +843,12 @@ function renderQuiz() {
   el.innerHTML = bar + `
     <div class="progress"><i style="width:${QZ.i / QZ.qs.length * 100}%"></i></div>
     <div class="panel qz">
-      <p class="muted" style="text-align:center;margin:0 0 6px">이 단어의 뜻은?</p>
-      <div class="qz-word" data-ctx="">
+      <p class="muted" style="text-align:center;margin:0 0 6px">${q.type === "gap" ? "빈칸에 들어갈 말은?" : "이 단어의 뜻은?"}</p>
+      ${q.type === "gap" ? `<div class="qz-sent" data-ctx="${esc(ex[0])}">${done ? tok(ex[0], e.w) : esc(q.sent)}</div><p class="muted" style="text-align:center;margin:0 0 14px">${esc(ex[1])}</p>` : `<div class="qz-word" data-ctx="">
         <div class="fc-word">${done ? tok(e.w) : esc(e.w)}</div>
         <button class="icon-btn" data-say="${esc(e.w)}">${ic("vol")}</button>
       </div>
-      <div style="text-align:center" class="ipa">${esc(e.ipa || "")}</div>
+      <div style="text-align:center" class="ipa">${esc(e.ipa || "")}</div>`}
       <div class="qz-choices">
         ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""}
           class="${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${esc(c)}</button>`).join("")}
@@ -843,10 +856,10 @@ function renderQuiz() {
       ${done ? `
         <div class="qz-feedback">
           <b style="color:${QZ.picked === q.ans ? "var(--good)" : "var(--bad)"}">${QZ.picked === q.ans ? "맞았어요" : "아쉬워요"}</b>
-          ${senses(e).length > 1 ? `<div class="muted" style="font-size:.65625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => shortKo(s.ko) !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
+          ${q.type !== "gap" && senses(e).length > 1 ? `<div class="muted" style="font-size:.65625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => shortKo(s.ko) !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
           ${e.detail && e.detail.scene ? sceneHtml(e.detail.scene) : ""}
           ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
-          ${ex ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
+          ${ex && q.type !== "gap" ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
             <div style="flex:1"><div class="en" lang="en">${tok(ex[0], e.w)}</div><div class="ko-tr">${esc(ex[1])}</div></div>
             <button class="icon-btn sm" data-say="${esc(ex[0])}">${ic("vol")}</button></div>` : ""}
         </div>
@@ -885,13 +898,27 @@ function answer(i) {
 
 /* ===================== 내 단어장 ===================== */
 let clearArmed = false;
+const wbTabs = () => { const n = Object.values(HL.all()).reduce((a, b) => a + b.l.length, 0), t = S.wbTab === "hl";
+  return `<div class="st-seg wb-tabs"><button data-act="wb-tab" data-v="w" class="${t ? "" : "on"}" aria-pressed="${!t}">단어 ${Object.keys(wb).length}</button><button data-act="wb-tab" data-v="hl" class="${t ? "on" : ""}" aria-pressed="${t}">형광펜 ${n}</button></div>`; };
+function renderHl() {
+  if (!EB.libLoaded) { $("#view-wb").innerHTML = wbTabs(); ebLib().then(() => { if (S.tab === "wb" && S.wbTab === "hl") renderHl(); }); return; }
+  const all = HL.all(), ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+  $("#view-wb").innerHTML = wbTabs() + (ids.length ? ids.map(id => {
+    const o = all[id], m = bookById(id) || { id, title: o.t }, k = bookMeta(m);
+    return `<section class="hl-book"><button class="hl-bk" data-act="hl-go" data-b="${esc(id)}" data-i="0">${coverHtml(m)}<span><b>${esc(o.t)}</b>${k ? `<small>${esc(k.ko)}</small>` : ""}<small>${o.l.length}곳</small></span></button>
+      ${o.l.map((x, i) => `<div class="hl-it" data-ctx="${esc(x.x)}"><p><mark>${tok(x.x)}</mark></p><div>
+        <button class="btn sm" data-say="${esc(x.x)}">${ic("vol")}듣기</button><button class="btn sm" data-act="hl-go" data-b="${esc(id)}" data-i="${i}">${ic("book")}책에서 보기</button><button class="btn sm hl-x" data-act="hl-del" data-b="${esc(id)}" data-i="${i}">지우기</button></div></div>`).join("")}</section>`;
+  }).join("") : `<div class="panel"><div class="empty">아직 칠한 곳이 없어요.<br>E북에서 문장을 길게 누르면 형광펜을 칠할 수 있어요.</div></div>`);
+  HL.fill();
+}
 function renderWordbook() {
+  if (S.wbTab === "hl") return renderHl();
   const all = Object.values(wb).sort((a, b) => b.at - a.at);
   const isK = x => boxOf(x.w) >= 4;   // 원이 다 찬 단어 = 외운 단어(직접 표시한 것 포함)
   const known = all.filter(isK).length;
   const list = all.filter(x => S.wbFilter === "all" || (S.wbFilter === "known") === isK(x));
   const chip = (k, n, c) => `<button class="chip ${S.wbFilter === k ? "on" : ""}" data-wbf="${k}">${n}<small>${c}</small></button>`;
-  $("#view-wb").innerHTML = `
+  $("#view-wb").innerHTML = `${wbTabs()}
     <div class="wb-head">
       <div class="chips">${chip("all", "전체", all.length)}${chip("learning", "외우는 중", all.length - known)}${chip("known", "외움", known)}</div>
       <details class="more-menu" ${clearArmed ? "open" : ""}><summary aria-label="더 보기">${ic("more")}</summary><div>
@@ -945,7 +972,8 @@ const EB_DIR = "영어 문서/_ebook/";
 const EB = { mode: "lib", book: null, paras: [], pages: [], page: 0, q: "", myBooks: [], libLoaded: false, busy: "",
   ann: null, paste: false, secs: [], cum: [0], pos: { pi: 0, ti: 0 }, atEnd: false };
 const ebPos = () => local.get("vocab.ebook.pos", {});
-function saveEbPos() { const p = ebPos(); p[EB.book.id] = { page: EB.page, total: EB.pages.length, at: Date.now(), pi: EB.pos.pi, ti: EB.pos.ti }; local.set("vocab.ebook.pos", p); }
+function saveEbPos() { if (EB.back) return;   // 형광펜 자리를 잠깐 보러 간 동안은 읽던 곳을 바꾸지 않음
+  const p = ebPos(); p[EB.book.id] = { page: EB.page, total: EB.pages.length, at: Date.now(), pi: EB.pos.pi, ti: EB.pos.ti }; local.set("vocab.ebook.pos", p); }
 const EB_FONTS = [.75, .8125, .875, 1, 1.125, 1.25, 1.375, 1.5, 1.75];   // 순번이 저장되므로 새 크기는 끝에만 추가
 // E북 글씨체 (영문 + 한글 짝)
 const EB_FAMS = [   // [키, 이름, 글꼴 목록, 구글 폰트 family 값, 분류] — 모두 SIL 오픈 폰트 라이선스(OFL) 무료 글꼴
@@ -1060,6 +1088,7 @@ function coverLabel(t) {
 function coverHtml(b) {
   const at = (VOCAB.classics || []).findIndex(x => x.id === b.id);   // 고전 60권: classics/covers.webp(10칸×6줄, 순서는 library.js와 같음)
   if (at >= 0) return `<div class="eb-cover art" style="background-position:${(at % 10) / 9 * 100}% ${Math.floor(at / 10) / 5 * 100}%"></div>`;
+  if (b.mine) return `<div class="eb-cover own">${ic(b.ocr || /^사진/.test(b.title || "") ? "cam" : "file")}<span>${esc(b.title || "")}</span></div>`;
   const t = (b.title || "").toLowerCase();
   const m = COVER_MOTIFS.find(([re]) => re.test(t));
   let h = 0; for (const c of b.title || "") h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -1095,15 +1124,16 @@ const IDB = {
   async list() { return (await this.all()).map(v => ({ id: v.id, title: v.title, words: v.words, cat: v.cat || "내가 넣은 책", mine: true, ocr: v.ocr || null, updatedAt: v.updatedAt || 0 })); }
 };
 
+let ebLibP = null;
+const ebLib = () => ebLibP || (ebLibP = (async () => {   // 책 목록(단어장의 형광펜 화면에서도 씀)
+  try { await loadScript(encodeURI(EB_DIR + "library.js")); } catch (e) {}
+  try { await loadScript("classics/library.js"); } catch (e) {}
+  try { await loadScript("classics/meta.js"); } catch (e) {}
+  EB.myBooks = await IDB.list().catch(() => []); EB.libLoaded = true;
+})());
 async function ebInit() {
-  if (!EB.libLoaded) {
-    EB.libLoaded = true;
-    try { await loadScript(encodeURI(EB_DIR + "library.js")); } catch (e) {}
-    try { await loadScript("classics/library.js"); } catch (e) {}
-    try { await loadScript("classics/meta.js"); } catch (e) {}
-    EB.myBooks = await IDB.list();
-    OCRQ.resume();
-  }
+  if (!EB.libLoaded) { await ebLib(); if (!EB.ocrOn) { EB.ocrOn = true; OCRQ.resume(); } }
+  else if (!EB.ocrOn) { EB.ocrOn = true; OCRQ.resume(); }
   renderEbook();
 }
 
@@ -1231,7 +1261,7 @@ async function saveMyBook(book, open = true) {
   await IDB.put(book);
   EB.myBooks = await IDB.list();
   EBSync.pushBook(book);
-  if (open) openBook(book, book.paras); else renderEbook();
+  if (open) { EB.from = null; openBook(book, book.paras); } else renderEbook();
 }
 const bookId = (name, size) => "my-" + (name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9가-힣]+/g, "-").toLowerCase().slice(0, 60) || "book") + "-" + (size || Date.now());
 
@@ -1316,7 +1346,7 @@ async function camSave() {
     await IDB.put({ id, kind: "images", files }, "src");
     await saveMyBook({ id, title, words: 0, paras: [], ocr: { done: 0, total: n, kind: "images" } }, false);
   }
-  camReset(); renderEbook();
+  camReset(); if (S.tab !== "ebook") setTab("ebook"); else renderEbook();
   toast(`사진 ${n}장 글자 인식을 시작해요. 끝나면 알려 드릴게요`);
   OCRQ.add(id);
 }
@@ -1565,13 +1595,19 @@ function libBooks() {
   const pcShown = pc.filter(b => !clStems.has(stem(b)) || pos[b.id]).map(b => clStems.has(stem(b)) ? { ...b, title: b.title + " (PC 원본)" } : b);
   return [...cl, ...pcShown];
 }
+const bookById = id => libBooks().find(b => b.id === id) || EB.myBooks.find(b => b.id === id);
+async function bookParas(meta) {
+  let paras = VOCAB.books[meta.id];
+  if (!paras && meta.mine) { const b = await IDB.get(meta.id); paras = b && b.paras; }
+  if (!paras) { try { await loadScript(meta.pd ? "classics/books/" + meta.id + ".js" : encodeURI(EB_DIR + "books/" + meta.id + ".js")); paras = VOCAB.books[meta.id]; } catch (e) {} }
+  return paras;
+}
 async function openBookById(id) {
-  const meta = libBooks().find(b => b.id === id) || EB.myBooks.find(b => b.id === id);
-  if (!meta) return;
-  EB.busy = `'${meta.title}' 불러오는 중…`; renderEbook();
-  let paras = VOCAB.books[id];
-  if (!paras && meta.mine) { const b = await IDB.get(id); paras = b && b.paras; }
-  if (!paras) { try { await loadScript(meta.pd ? "classics/books/" + id + ".js" : encodeURI(EB_DIR + "books/" + id + ".js")); paras = VOCAB.books[id]; } catch (e) {} }
+  await ebLib();
+  const meta = bookById(id);
+  if (!meta) { toast("이 기기에 없는 책이에요"); return; }
+  EB.busy = `'${meta.title}' 불러오는 중…`; EB.mode = "lib"; renderEbook();
+  const paras = await bookParas(meta);
   EB.busy = "";
   if (!paras || (!paras.length && !(meta.ocr))) { toast("책을 불러오지 못했어요"); renderEbook(); return; }
   if (!paras.length) { toast("아직 글자 인식 중이에요. 조금 뒤에 다시 열어 주세요"); renderEbook(); return; }
@@ -1583,10 +1619,12 @@ async function openBook(meta, paras) {
   const p = ebPos()[meta.id];
   EB.page = p ? Math.min(p.page, EB.pages.length - 1) : 0;
   EB.pos = p && p.pi != null && p.pi < paras.length ? { pi: p.pi, ti: p.ti || 0 } : { pi: EB.pages[EB.page][0], ti: 0 };   // 예전 기록(쪽만 있음)은 그 쪽 첫 문단부터
-  EB.atEnd = false; RD.menu = false; RD.key = "";
+  EB.atEnd = false; RD.menu = false; RD.key = ""; EB.back = null;
   EB.ann = await ANN.load(meta.id); EB.ann.und = EB.ann.und || {};
   ST.mode = null; ST.panel = null; ST.sel = -1; ST.coverage(meta.id, paras);
+  HL.opened();
   EB.mode = "read"; renderEbook(); window.scrollTo(0, 0);
+  if (EB.goto) { const g = EB.goto; EB.goto = null; if (g.pi < paras.length) HL.show(g.pi, g.ti, g.n); }
   EBSync.pullAnn(meta.id);
 }
 
@@ -1775,7 +1813,7 @@ function renderReader() {
     <div class="rd-head" data-act="rd-menu"><span>${esc(EB.book.title)}</span><button class="rd-more" data-act="rd-menu" aria-label="메뉴 열기">${ic("set")}</button></div>
     <div class="rd-view" id="rdView"><div id="reader" class="eb-pages look-new ${EB.book.mine ? "gap" : ""} fam-${fam[0]} ${hide ? "hideko" : ""}"><article class="reader" lang="en">${secHtml(RD.sec)}</article></div></div>
     ${ST.mode ? `<div class="rd-dock">${ST.dockHtml()}</div>` : ""}
-    <div class="rd-foot"><button data-act="eb-prev" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="rdPg" data-act="rd-menu"></span><button data-act="eb-next" aria-label="다음 쪽">${ic("next")}</button><button class="rd-stop" id="rdStop" data-act="eb-read" ${READ.on ? "" : "hidden"}>${ic("stop")}멈추기</button></div>
+    <div class="rd-foot">${EB.back ? `<button class="rd-back" id="rdBack" data-act="rd-back">읽던 곳</button>` : ""}<button data-act="eb-prev" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="rdPg" data-act="rd-menu"></span><button data-act="eb-next" aria-label="다음 쪽">${ic("next")}</button><button class="rd-stop" id="rdStop" data-act="eb-read" ${READ.on ? "" : "hidden"}>${ic("stop")}멈추기</button></div>
     <div class="rd-shade" data-act="rd-menu" ${RD.menu ? "" : "hidden"}></div>
     <div class="rd-menu" id="rdMenu" ${RD.menu ? "" : "hidden"}>
       <div class="eb-top"><button class="btn sm" data-act="eb-lib">${ic("prev")}서재</button><b class="eb-title">${esc(EB.book.title)}</b><button class="pop-x" data-act="rd-menu" title="메뉴 닫기">${ic("x")}</button></div>
@@ -1854,7 +1892,7 @@ function rdFlip(d) {   // 손으로 넘김. 듣는 중이면 넘긴 쪽부터 �
   if (on && !edge) readStart();
 }
 function rdGo(d) {
-  sentOff();
+  sentOff(); HL.moved();
   ST.sel = -1;
   const EASE = "transform .24s cubic-bezier(.2,.7,.3,1)", to = RD.pg + d;
   if (to >= 0 && to < RD.n) { RD.pg = to; RD.art.style.transition = EASE; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); return; }
@@ -1880,7 +1918,7 @@ function readStart() {
   READ.on = true; READ.i = i; READ.short = 0; readUi(); readLock(); readStep();
 }
 function readLock() { if (navigator.wakeLock && !READ.lock) navigator.wakeLock.request("screen").then(l => { if (READ.on) READ.lock = l; else l.release(); }).catch(() => {}); }   // 듣는 동안 화면이 꺼지면 소리도 끊기므로 켜 둠
-function readShow(pg) { if (pg === RD.pg || pg < 0 || pg >= RD.n) return; sentOff(); RD.pg = pg; RD.art.style.transition = "transform .24s cubic-bezier(.2,.7,.3,1)"; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); }
+function readShow(pg) { if (pg === RD.pg || pg < 0 || pg >= RD.n) return; sentOff(); HL.moved(); RD.pg = pg; RD.art.style.transition = "transform .24s cubic-bezier(.2,.7,.3,1)"; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); }
 function readStep() {
   if (!READ.on || !RD.art || !RD.art.isConnected) { readEnd(); return; }
   const el = readSents()[READ.i];
@@ -1931,7 +1969,9 @@ function rdFont(d) { const o = EB_FONTS.map((v, i) => [v, i]).sort((a, b) => a[0
     else { RD.art.style.transition = "transform .2s"; rdMove(0); }
   };
   document.addEventListener("touchend", end); document.addEventListener("touchcancel", end);
-  ["gesturestart", "gesturechange"].forEach(t => document.addEventListener(t, ev => { if (inView(ev.target)) ev.preventDefault(); }));
+  // 앱 화면 전체가 확대되지 않게(아이폰은 viewport 설정을 무시할 때가 있어 직접 막음). 책 안에서 벌리면 글자 크기만 바뀜
+  ["gesturestart", "gesturechange", "gestureend"].forEach(t => document.addEventListener(t, ev => ev.preventDefault(), { passive: false }));
+  document.addEventListener("touchmove", ev => { if (ev.touches.length > 1 && ev.cancelable) ev.preventDefault(); }, { passive: false });
   // 길게 누르기
   let lp = null; const lpOff = () => { if (lp) clearTimeout(lp.t); lp = null; };
   document.addEventListener("pointerdown", ev => {
@@ -1968,9 +2008,59 @@ function applyHl(art) {
 }
 function hlToggle(ks) {
   const off = hlOn(ks); ks.forEach(k => { if (off) delete EB.ann.hl[k]; else EB.ann.hl[k] = { t: "hl", c: "#fde68a" }; });
-  ANN.save(); applyHl(RD.art);
+  ANN.save(); HL.keep(); applyHl(RD.art);
   const b = $("#stHlBtn b"), q = $("#stPanel"); if (b) b.textContent = ST.hlList().length; if (q && ST.panel === "hl") q.outerHTML = ST.panelHtml();
 }
+/* 형광펜 모아 보기(단어장 탭): 칠한 글을 책별로 vocab.hl.v1에 따로 적어 둠 → 책을 열지 않아도 보이고 '기록 내보내기'에도 들어감
+   { 책id: { t: 제목, at: 마지막으로 칠한 때, l: [{ pi: 문단, ti: 첫 단어 순번, n: 단어 수, x: 글 }] } } */
+const HL = {
+  all: () => local.get("vocab.hl.v1", {}),
+  put(id, title, list, at) {
+    const a = this.all(); if (list.length) a[id] = { t: title, at: at || Date.now(), l: list.map(x => { const [pi, ti] = x.ks[0].split(":").map(Number); return { pi, ti, n: x.ks.length, x: x.t }; }) }; else delete a[id];
+    local.set("vocab.hl.v1", a);
+  },
+  keep(at) { if (EB.book && EB.ann) this.put(EB.book.id, EB.book.title, ST.hlList(), at); },
+  opened() {   // 책을 열었을 때: 기록을 가져온 기기라 칠한 표시가 없으면 되살리고, 있으면 목록을 맞춤
+    const o = this.all()[EB.book.id];
+    if (o && !Object.keys(EB.ann.hl).length) { o.l.forEach(x => { for (let i = 0; i < x.n; i++) EB.ann.hl[x.pi + ":" + (x.ti + i)] = { t: "hl", c: "#fde68a" }; }); ANN.save(); }
+    else if (Object.keys(EB.ann.hl).length || o) this.keep(o ? o.at : EB.ann.updatedAt);
+  },
+  filled: false,
+  async fill() {   // 이 기능이 생기기 전에 칠한 책들을 한 번만 찾아 넣음
+    if (this.filled) return; this.filled = true;
+    let anns = []; try { anns = await IDB.tx("ann", "readonly", st => st.getAll()) || []; } catch (e) {}
+    const have = this.all(); let add = 0;
+    for (const a of anns) {
+      if (have[a.id] || !Object.keys(a.hl || {}).length) continue;
+      const m = bookById(a.id); if (!m) continue;
+      const paras = await bookParas(m); if (!paras || !paras.length) continue;
+      this.put(a.id, m.title, ST.hlList(paras, a), a.updatedAt); add++;
+    }
+    if (add && S.tab === "wb") renderWordbook();
+  },
+  async del(id, i) {
+    const o = this.all()[id], x = o && o.l[i]; if (!x) return;
+    const cur = EB.book && EB.book.id === id && EB.ann, ann = cur ? EB.ann : await ANN.load(id);
+    for (let k = 0; k < x.n; k++) delete ann.hl[x.pi + ":" + (x.ti + k)];
+    ann.updatedAt = Date.now(); IDB.put(ann, "ann"); EBSync.pushAnn(ann);
+    const a = this.all(); if (a[id]) { a[id].l.splice(i, 1); if (!a[id].l.length) delete a[id]; local.set("vocab.hl.v1", a); }
+    renderWordbook();
+  },
+  pick(prev) {   // 홈의 '칠한 문장': 볼 때마다 다음 것으로(단어 몇 개만 칠한 것은 빼고)
+    const a = this.all(), l = [];
+    for (const id in a) if (bookById(id)) a[id].l.forEach((x, i) => { if (x.x.split(/\s+/).length >= 4) l.push({ id, i, x: x.x, k: id + x.pi + ":" + x.ti }); });
+    if (!l.length) return null;
+    const at = l.findIndex(x => x.k === prev), r = l.length > 2 ? 1 + Math.floor(Math.random() * (l.length - 1)) : 1;
+    return at < 0 ? l[Math.floor(Math.random() * l.length)] : l[(at + r) % l.length];
+  },
+  go(id, i, from) { const x = (this.all()[id] || { l: [] }).l[i]; TTS.stop(); EB.goto = x ? { pi: x.pi, ti: x.ti, n: x.n } : null; EB.from = from || "wb"; setTab("ebook"); openBookById(id); },
+  show(pi, ti, n) {   // 그 자리로 옮기고 잠깐 테두리. 읽던 곳은 기억해 두고 '읽던 곳' 단추로 돌아감
+    if (!EB.back && (EB.pos.pi || EB.pos.ti)) EB.back = { pi: EB.pos.pi, ti: EB.pos.ti, n: 0 };
+    rdTo(pi, ti);
+    for (let k = 0; k < n; k++) { const t = document.querySelector(`#reader .tok[data-k="${pi}:${ti + k}"]`); if (t) { t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1600); } }
+  },
+  moved() { if (EB.back && ++EB.back.n >= 3) { EB.back = null; const b = $("#rdBack"); if (b) b.remove(); } }   // 세 쪽 넘게 읽어 나가면 여기를 새 읽던 곳으로
+};
 /* 길게 누르기(0.45초) = 문장 고르기: 고른 문장에 색을 입히고 문장 듣기·문장 형광펜 막대를 띄움. 짧게 누르면 단어 */
 const SENT = { el: null, ks: [], say: false };
 function sentOff() { if (!SENT.el) return false; if (SENT.say) TTS.stop(); SENT.el.classList.remove("selsent"); SENT.el = null; SENT.say = false; const b = $("#sentBar"); if (b) b.remove(); return true; }
@@ -2062,7 +2152,7 @@ const EBSync = {
       const r = d.data();
       if ((r.updatedAt || 0) > ((EB.ann && EB.ann.updatedAt) || 0) && EB.book && EB.book.id === id) {
         EB.ann = { id, hl: JSON.parse(JSON.stringify(r.hl || {})), ink: JSON.parse(JSON.stringify(r.ink || {})), und: JSON.parse(JSON.stringify(r.und || {})), updatedAt: r.updatedAt };
-        IDB.put(EB.ann, "ann");
+        IDB.put(EB.ann, "ann"); HL.keep(r.updatedAt);
         if (EB.mode === "read") renderReader();
       }
     } catch (e) {}
@@ -2086,13 +2176,13 @@ function setTab(tab, fromBack) {
   if (tab === "wb") { clearArmed = false; renderWordbook(); }
   if (tab === "study") { renderList(false); renderDetail(); }
   if (tab === "ebook") ebInit();
-  if (tab === "home" && typeof Home !== "undefined") Home.render();
+  if (tab === "home" && typeof Home !== "undefined") { Home.fresh(); Home.render(); }
   window.scrollTo(0, 0);
 }
 
 /* ===================== 이벤트 ===================== */
 document.addEventListener("click", ev => {
-  if (!ev.target.closest("#settings,[data-act=settings]")) $("#settings").classList.remove("on");
+  if (ev.target.closest("#setX") || (ev.target.isConnected && !ev.target.closest("#settings,[data-act=settings]"))) $("#settings").classList.remove("on");
   if (DD && !ev.target.closest(".dd")) { DD = null; ddRerender(); }
   if (!ev.target.closest("#ebFamDD")) toggleEbFamMenu(false);
   if (POP && !ev.target.closest("#pop")) { closePop(); if (!ev.target.closest("[data-say]")) return; }
@@ -2115,13 +2205,13 @@ document.addEventListener("click", ev => {
   if (d.ebdel) {
     if (EB.delArmed !== d.ebdel) { EB.delArmed = d.ebdel; toast("한 번 더 누르면 이 책을 삭제해요"); setTimeout(() => { if (EB.delArmed === d.ebdel) EB.delArmed = null; }, 4000); return; }
     EB.delArmed = null; const id = d.ebdel; OCRQ.queue = OCRQ.queue.filter(x => x !== id || OCRQ.queue[0] === x);
-    Promise.all([IDB.del(id), IDB.del(id, "src"), IDB.del(id, "ann"), EBSync.delBook(id)]).then(async () => { EB.myBooks = await IDB.list(); renderEbook(); toast("책을 삭제했어요"); });
+    Promise.all([IDB.del(id), IDB.del(id, "src"), IDB.del(id, "ann"), EBSync.delBook(id)]).then(async () => { HL.put(id, "", []); EB.myBooks = await IDB.list(); renderEbook(); toast("책을 삭제했어요"); });
     return;
   }
-  if (d.book) return openBookById(d.book);
+  if (d.book) { EB.from = null; return openBookById(d.book); }
   const e = MAP.get(S.sel);
   switch (d.act) {
-    case "settings": $("#settings").classList.toggle("on"); if ($("#settings").classList.contains("on")) Backup.state(); break;
+    case "settings": $("#settings").classList.toggle("on"); if ($("#settings").classList.contains("on")) { Backup.state(); Home.renderSet(); $("#settings").scrollTop = 0; } break;
     case "bkExport": Backup.exportFile(); break;
     case "bkImport": $("#bkFile").click(); break;
     case "bkApply": Backup.apply(); break;
@@ -2131,6 +2221,10 @@ document.addEventListener("click", ev => {
     case "eb-prev": rdFlip(-1); break;
     case "eb-next": rdFlip(1); break;
     case "rd-menu": rdMenu(); break;
+    case "rd-back": { const b = EB.back; EB.back = null; if (b) rdTo(b.pi, b.ti); break; }
+    case "wb-tab": S.wbTab = d.v; clearArmed = false; renderWordbook(); break;
+    case "hl-go": HL.go(d.b, +d.i); break;
+    case "hl-del": HL.del(d.b, +d.i); break;
     case "eb-fam-menu": toggleEbFamMenu(); break;
     case "eb-fam-pick": settings.ebFam = d.f; saveSettings(); renderReader(); break;
     case "eb-fam-more": { famMore = true; const m = $("#ebFamDD .dd-menu"); if (m) m.innerHTML = ebFamMenuHtml(); break; }
@@ -2166,6 +2260,7 @@ document.addEventListener("click", ev => {
       break;
     }
     case "eb-export": if (EB.book && EB.book.mine) ebExport(); break;
+    case "hm-paste": EB.paste = true; EB.mode = "lib"; setTab("ebook"); setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 60); break;
     case "eb-paste": EB.paste = !EB.paste; renderEbook(); if (EB.paste) setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 0); break;
     case "eb-paste-save": {
       const text = ($("#pasteText") || {}).value || "", title = (($("#pasteTitle") || {}).value || "").trim() || "붙여넣은 글 " + new Date().toLocaleString("ko-KR");
@@ -2252,7 +2347,7 @@ document.addEventListener("change", ev => {
   else if (t.id === "koOnly") { S.koOnly = t.checked; renderList(); }
   else if (t.id === "voiceSel") { settings.voice = t.value; saveSettings(); TTS.speak("Hello, nice to meet you."); }
   else if (t.id === "clickSpeak") { settings.clickSpeak = t.checked; saveSettings(); }
-  else if (t.id === "ebFile" && t.files.length) { const fs = [...t.files]; t.value = ""; importFiles(fs); }
+  else if ((t.id === "ebFile" || t.id === "hmFile") && t.files.length) { const fs = [...t.files]; t.value = ""; if (S.tab !== "ebook") setTab("ebook"); importFiles(fs); }
   else if ((t.id === "camShot" || t.id === "camPick") && t.files.length) { const fs = [...t.files]; t.value = ""; camAdd(fs); }
   else if (t.id === "camTarget") CAM.target = t.value;
   else if (t.id === "ebSlider") rdSeek(+t.value);
@@ -2404,6 +2499,7 @@ function goBack() {
   if ($("#settings").classList.contains("on")) { $("#settings").classList.remove("on"); return true; }
   if (S.tab === "home" && typeof Home !== "undefined" && Home.back()) return true;
   if (S.tab === "ebook" && EB.mode === "read" && RD.menu && !EB.edit) { rdMenu(false); return true; }
+  if (S.tab === "ebook" && EB.mode === "read" && EB.from) { const f = EB.from; EB.from = null; EB.mode = "lib"; TTS.stop(); setTab(f, true); return true; }
   if (S.tab === "ebook" && EB.mode === "read") { EB.edit = false; TTS.stop(); ST.mode = null; ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); return true; }
   if (document.body.classList.contains("m-detail")) { closeDetail(); return true; }
   while (TAB_HIST.length) { const t = TAB_HIST.pop(); if (t !== S.tab) { setTab(t, true); return true; } }
@@ -2454,3 +2550,14 @@ function goBack() {
 })();
 
 document.addEventListener("click", ev => { if (ev.target.closest("#tutAgain")) { $("#settings").classList.remove("on"); if (typeof Home !== "undefined") Home.tutorial(); } });
+
+/* 설정 창이 열려 있는 동안 뒤 화면이 따라 움직이지 않게 */
+(function () {
+  const p = $("#settings"); $("#setX").innerHTML = ic("x");
+  new MutationObserver(() => document.documentElement.classList.toggle("set-open", p.classList.contains("on"))).observe(p, { attributes: true, attributeFilter: ["class"] });
+  document.addEventListener("touchmove", ev => {
+    if (!p.classList.contains("on") || !ev.cancelable) return;
+    const t = ev.target;
+    if (!p.contains(t) || (p.scrollHeight <= p.clientHeight + 1 && t.type !== "range")) ev.preventDefault();
+  }, { passive: false });
+})();

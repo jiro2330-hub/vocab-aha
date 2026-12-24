@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>영단어 아하!</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#f5f6f8">
@@ -710,6 +710,7 @@ body.hq-on main{padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bo
 .hq-res>.ring{margin:10px auto 14px}
 .hq-cap{color:var(--sub);font-size:.6875rem;margin:-6px 0 10px}
 .hq-verdict{font-weight:600;display:flex;gap:5px;justify-content:center;align-items:center}
+.hq-two{display:flex;justify-content:center;gap:8px}.hq-two .hq-idk{margin:12px 0 0}
 .hq-verdict.ok{color:var(--good)}.hq-verdict.no{color:var(--bad)}.hq-verdict.idk{color:var(--sub)}
 .hq-res .w{font-size:1.75rem;font-weight:700;letter-spacing:-.035em;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
 .hq-res .m{font-size:.9375rem;font-weight:600;display:flex;align-items:center;justify-content:center;word-break:keep-all}
@@ -878,6 +879,7 @@ body[data-tab=quiz] .prac-switch,body[data-tab=flash] .prac-switch{display:flex}
 .chip small,.chips small{font-size:.65625rem}
 .lib-now .hd-track{margin:8px 0 4px}
 /* E북 읽기: 전체 화면, 화면에 들어가는 만큼 한 쪽(단으로 나눠 옆으로 넘김) */
+html{touch-action:pan-x pan-y}   /* 손가락 확대·두 번 눌러 확대 막기(넘기기·스크롤은 그대로) */
 body.rd-full{overflow:hidden}
 body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
 .rd{position:fixed;inset:0;z-index:25;background:#fff;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -896,6 +898,41 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
 #sentBar{position:fixed;z-index:4;display:flex;background:#1f2328;border-radius:12px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.22)}
 #sentBar button{min-height:44px;padding:0 14px;border:0;border-radius:9px;background:none;color:#fff;font:inherit;font-size:.6875rem;font-weight:600;display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}#sentBar button.on{background:#fff;color:#1f2328}
 .pop-quick .btn{max-width:max-content;padding:0 14px}
+.rd-foot .rd-back{position:absolute;left:10px;top:0;width:auto;padding:0 8px;color:var(--accent);font:inherit;font-size:.6875rem;font-weight:600}
+.wb-tabs{margin:0 0 14px;background:var(--mute)}
+.hl-book{background:var(--card);border-radius:18px;padding:16px;margin-bottom:14px}
+.hl-bk{display:flex;gap:14px;align-items:center;width:100%;border:0;background:none;padding:0 0 12px;font:inherit;color:inherit;text-align:left;cursor:pointer}.hl-bk b{display:block;font-size:.8125rem;line-height:1.35}.hl-bk small{display:block;font-size:.6875rem;color:var(--sub);margin-top:3px}
+.hl-it{border-top:1px solid var(--line);padding:14px 0 12px}.hl-it:last-child{padding-bottom:0}
+.hl-it p{margin:0 0 10px;font-family:"Literata",Georgia,serif;font-size:.8125rem;line-height:1.75}.hl-it mark{background:#fde68a;color:#1f2328;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:1px 0}
+.hl-it div{display:flex;gap:8px}.hl-it .btn{min-height:44px}.hl-it .hl-x{margin-left:auto;background:none;color:var(--sub)}
+.hb-now{display:flex;gap:18px;padding:18px;cursor:pointer;align-items:stretch}.hb-wait{min-height:208px}
+.hb-now .eb-cover{width:120px;height:170px;border-radius:10px}.hb-in{flex:1;min-width:0;display:flex;flex-direction:column}
+.hb-in small{color:var(--sub);font-size:.6875rem;line-height:1.5}.hb-in b{font-size:1rem;line-height:1.3;letter-spacing:-.02em;margin:4px 0 2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.hb-in em{font-style:normal;font-size:.75rem;color:var(--sub);margin-bottom:6px}
+.hb-bar{display:block;height:5px;border-radius:9px;background:var(--mute2);overflow:hidden;margin:auto 0 5px}.hb-bar i{display:block;height:100%;background:var(--accent)}
+.hb-go{margin-top:10px;background:var(--accent);color:var(--on);border-radius:12px;min-height:44px;display:grid;place-items:center;font-size:.75rem;font-weight:600}
+.hb-in small+.hb-go{margin-top:10px}.hb-add b{font-size:.8125rem}.hb-add p{margin:4px 0 14px;font-size:.6875rem;color:var(--sub);line-height:1.55;word-break:keep-all}
+.hb-add>div{display:flex;gap:8px}.hb-add .btn{flex:1 1 auto;min-height:48px;padding:0 8px;justify-content:center;white-space:nowrap;display:flex;align-items:center;gap:6px;cursor:pointer}
+.hb-shelf{margin:22px 0 26px}.hb-h{display:flex;justify-content:space-between;align-items:center;margin:0 2px 8px}.hb-h b{font-size:.9375rem}
+.hb-row{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;margin:0 -20px;padding:0 20px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.hb-row::-webkit-scrollbar{display:none}
+.hb-row button{flex:none;width:92px;border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}.hb-row .eb-cover{width:92px;height:130px;border-radius:9px;margin-bottom:8px}
+.hb-row span:not(.eb-cover span){font-size:.6875rem;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.hb-row small{font-size:.65625rem;color:var(--sub)}
+.eb-cover.own{background:var(--accent-soft);color:var(--accent);padding:8px 7px;justify-content:flex-start;gap:6px;align-items:flex-start}.eb-cover.own .svgi{width:20px;height:20px}.eb-cover.own span{font-size:.65625rem;line-height:1.35;font-weight:600;overflow:hidden;word-break:break-all;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.hb-quote{cursor:pointer}.hb-quote>small{color:var(--sub);font-size:.6875rem}.hb-quote q{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;quotes:none;font-family:Literata,Georgia,serif;font-size:.9375rem;line-height:1.7;margin:10px 0 16px}.hb-quote mark{background:#fde68a;color:#1b1c22;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:1px 0}
+.hb-src{display:flex;align-items:center;gap:10px;font-size:.6875rem;color:var(--sub)}.hb-src>span{flex:1}.hb-src .eb-cover{flex:none;width:28px;height:40px;border-radius:4px}.hb-src .svgi{width:18px}.hb-src .eb-cover.own{padding:4px}.hb-src .eb-cover.own span{display:none}
+.tu-book{margin-top:4px}.tu-src{display:flex;align-items:center;gap:12px;font-size:.6875rem;color:var(--sub)}.tu-src .eb-cover{flex:none;width:44px;height:62px;border-radius:5px}
+.tu-sent{font-family:Literata,Georgia,serif;font-size:1.125rem;line-height:1.7;margin:16px 0 2px}
+.tu-sent .tok[data-w=curiosity]{border-bottom:2px dotted var(--accent)}.hq-mine{background:var(--card);border-radius:var(--R);padding:16px 18px;margin:12px 0}.hq-mine small{color:var(--sub);font-size:.6875rem}.hq-mine p{font-family:Literata,Georgia,serif;font-size:.9375rem;line-height:1.7;margin:6px 0 0}
+.tu-rg{display:grid;gap:12px;padding:16px 18px}.tu-rg>div{display:flex;align-items:center;gap:16px;animation:rgIn .45s both}.tu-rg b{display:block;font-size:.875rem}.tu-rg small{color:var(--sub);font-size:.71875rem}
+@keyframes rgIn{from{opacity:0;transform:translateY(8px)}}@media(prefers-reduced-motion:reduce){.tu-rg>div{animation:none}}
+.tu-feat{list-style:none;padding:0;margin:14px 4px 16px;display:grid;gap:11px;font-size:.75rem;line-height:1.5}.tu-feat li{display:flex;gap:12px;align-items:center}.tu-feat .svgi{flex:none;width:21px;height:21px;color:var(--accent)}
+/* 설정 창: 화면에 고정, 안에서만 스크롤. 열려 있는 동안 뒤 화면은 멈춤 */
+#settings{position:fixed;z-index:60;top:calc(60px + env(safe-area-inset-top,0px));right:16px;left:auto;bottom:auto;width:380px;max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px - env(safe-area-inset-top,0px));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:0 18px 20px;box-shadow:0 0 0 200vmax rgba(20,22,30,.4)}
+#settings>*{flex:none}
+html.set-open,html.set-open body{overflow:hidden}html.set-open main,html.set-open header,html.set-open nav{pointer-events:none}
+.set-head{position:sticky;top:0;z-index:2;background:var(--card);display:flex;justify-content:space-between;align-items:center;padding:12px 0 8px;font-size:1rem}
+#setLearn .hd-opt:first-child{margin-top:0}#setLearn{padding-bottom:16px;border-bottom:1px solid var(--line)}
+@media(max-width:700px){#settings{left:12px;right:12px;width:auto;top:calc(10px + env(safe-area-inset-top,0px));max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));z-index:200}}
+.hd-word.sm .w{font-size:1.875rem;margin:2px 0 10px}.hd-word.sm p{font-size:.875rem;margin-bottom:16px}
 .rd-foot .rd-stop{position:absolute;right:10px;top:0;width:auto;padding:0 8px;display:flex;align-items:center;gap:5px;color:var(--accent);font:inherit;font-size:.6875rem;font-weight:600}.rd-foot .rd-stop[hidden]{display:none}
 .rd-foot .eb-pg{min-width:96px;text-align:center;line-height:44px;cursor:pointer}
 .rd-shade{position:absolute;inset:0;background:rgba(23,25,30,.28)}
@@ -954,8 +991,11 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
   </nav>
   <div class="hdr-right">
     <button class="gear" data-act="settings" title="설정" aria-label="설정"><svg class="svgi" aria-hidden="true"><use href="#i-set"/></svg></button>
-    <div class="settings" id="settings">
-      <details class="set-tip"><summary>이 앱 쓰는 법</summary><p>화면의 <b>영어 단어를 누르면 설명 창</b>이 떠요. 거기서 <b>단어장에 담기</b>를 누르면 저장되고, 담은 단어에는 밑줄이 생겨요.</p><p>단어 그림을 감싼 원은 복습할 때마다 한 칸씩 차요. <b>네 칸이 다 차면 외운 단어</b>예요.</p><p>자주 쓰는 영어 단어 20,000개가 들어 있어요.</p></details>
+  </div>
+</header>
+    <div class="settings" id="settings" role="dialog" aria-label="설정">
+      <div class="set-head"><b>설정</b><button class="icon-btn" id="setX" type="button" aria-label="닫기"></button></div>
+      <div id="setLearn"></div>
       <label>읽어주는 목소리 <select id="voiceSel"><option value="">가장 자연스러운 목소리</option></select></label>
       <p id="voiceTip" class="muted" style="font-size:.65625rem" hidden></p>
       <label>읽기 속도 <span><input type="range" id="rate" min="0.5" max="1.4" step="0.1" style="width:180px;vertical-align:middle"> <b id="rateVal"></b></span></label>
@@ -967,12 +1007,11 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
         <input type="file" id="bkFile" accept=".json,application/json" hidden>
         <div class="muted" style="font-size:.65625rem">단어장·복습 단계·외운 단어·E북 읽은 위치와 연속 기록이 파일 하나로 저장돼요. 내 기기에서 직접 연 책 파일은 들어가지 않아요.</div>
       </div>
+      <details class="set-tip"><summary>이 앱 쓰는 법</summary><p>화면의 <b>영어 단어를 누르면 설명 창</b>이 떠요. 거기서 <b>단어장에 담기</b>를 누르면 저장되고, 담은 단어에는 밑줄이 생겨요.</p><p>단어 그림을 감싼 원은 복습할 때마다 한 칸씩 차요. <b>네 칸이 다 차면 외운 단어</b>예요.</p><p>자주 쓰는 영어 단어 20,000개가 들어 있어요.</p></details>
       <button class="btn sm" id="tutAgain" type="button">튜토리얼 다시 보기</button>
       <div class="muted" style="font-size:.65625rem" id="syncNote"></div>
       <a href="credits.html" target="_blank" rel="noopener" style="font-size:.65625rem;color:var(--sub)">자료 출처·라이선스</a>
     </div>
-  </div>
-</header>
 
 <main>
   <section class="view on" id="view-home"></section>

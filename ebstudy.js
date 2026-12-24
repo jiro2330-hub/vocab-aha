@@ -109,12 +109,12 @@ const ST = {
     ${this.panelHtml()}`;
   },
   /* 형광펜 목록: 이어서 칠한 낱말은 한 곳으로 묶음. 문장 전체를 칠했으면 문장 그대로 */
-  hlList() {
-    const hl = (EB.ann && EB.ann.hl) || {}, by = {}; for (const k in hl) { const [p, t] = k.split(":").map(Number); (by[p] = by[p] || new Set()).add(t); }
+  hlList(paras = EB.paras, ann = EB.ann) {
+    const hl = (ann && ann.hl) || {}, by = {}; for (const k in hl) { const [p, t] = k.split(":").map(Number); (by[p] = by[p] || new Set()).add(t); }
     const out = [], box = document.createElement("div");
     for (const pi of Object.keys(by).map(Number).sort((a, b) => a - b)) {
-      if (!EB.paras[pi]) continue;
-      box.innerHTML = sentHtml(EB.paras[pi]); let n = 0;
+      if (!paras[pi]) continue;
+      box.innerHTML = sentHtml(paras[pi]); let n = 0;
       box.querySelectorAll(".sent").forEach(s => {
         const ts = [...s.querySelectorAll(".tok")], on = ts.map((_, i) => by[pi].has(n + i));
         if (ts.length && on.every(Boolean)) out.push({ pi, t: s.dataset.ctx, ks: ts.map((_, i) => pi + ":" + (n + i)) });
@@ -573,8 +573,8 @@ document.addEventListener("click", ev => {
     }
     case "st-mode": TTS.stop(); RD.menu = false; ST.mode = ST.mode === d.m ? null : d.m; ST.sel = -1; renderReader(); break;
     case "st-sent": { const n = ST.sents().length; if (!n) break; if (ST.sel >= 0 && ST.sel + (+d.d) >= n && !EB.atEnd) { rdFlip(1); ST.sel = 0; } else ST.sel = Math.min(Math.max(ST.sel + (+d.d), 0), n - 1); ST.redock(); const s = ST.sents()[ST.sel]; break; }
-    case "st-hlgo": { const x = ST.hlList()[+d.i]; if (!x) break; ST.panel = null; RD.menu = false; const [pi, ti] = x.ks[0].split(":").map(Number); rdTo(pi, ti); x.ks.forEach(k => { const t = document.querySelector(`#reader .tok[data-k="${k}"]`); if (t) { t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1600); } }); break; }
-    case "st-hldel": { const x = ST.hlList()[+d.i]; if (!x) break; x.ks.forEach(k => delete EB.ann.hl[k]); ANN.save(); renderReader(); break; }
+    case "st-hlgo": { const x = ST.hlList()[+d.i]; if (!x) break; ST.panel = null; RD.menu = false; const [pi, ti] = x.ks[0].split(":").map(Number); HL.show(pi, ti, x.ks.length); break; }
+    case "st-hldel": { const x = ST.hlList()[+d.i]; if (!x) break; x.ks.forEach(k => delete EB.ann.hl[k]); ANN.save(); HL.keep(); renderReader(); break; }
     case "st-jump": ST.jump(+d.p); break;
     case "st-quiz": {
       const id = EB.book && EB.book.id;

@@ -1,6 +1,6 @@
 /* ===================== 홈: 오늘의 학습 (2026-12-20) =====================
-   - 하루 시작은 새벽 4시. 복습은 날짜 기준(오늘 안에 예정된 것), 하루 최대 20개(오래 밀린 것부터).
-   - 새 단어 기본 7개(5/7/10/20). 복습이 20개 넘게 밀려 있으면 새 단어 0.
+   - 하루 시작은 새벽 4시. 복습은 날짜 기준(오늘 안에 예정된 것), 오래 밀린 것부터.
+   - 하루 전체 문제 수 기본 15개(10/15/20/30/50). 복습 먼저, 남는 자리에 새 단어.
    - 문제 유형은 복습 단계로 올라감: 0~1 뜻 고르기 → 2 예문 빈칸 → 3~4 뜻 보고 영어 쓰기 → 5+ 듣고 뜻 고르기
    - 확실해요 = 한 단계 올림 / 찍었어요 = 단계 유지(내일) / 몰랐어요·틀림 = 단계 절반(내일), 틀린 건 끝에 한 번 더
    - 기록: localStorage "vocab.home.v1" (백업 파일에 자동 포함 — vocab.* 키)
@@ -15,11 +15,11 @@ const Home = (function () {
   const LEVELS = [
     { k: "elem", t: "초등", lv: 1 }, { k: "mid", t: "중등", lv: 2 }, { k: "high", t: "고등", lv: 3 },
     { k: "toeic", t: "토익 핵심", cat: "toeic" }, { k: "talk", t: "회화", cat: "talk" }];
-  const NEW_OPTS = [5, 7, 10, 20];
+  const DAY_OPTS = [10, 15, 20, 30, 50];   // 하루에 할 문제 수(복습 + 새 단어). 기본 15 — 2026-12-24 사용자 결정
   let H = local.get(KEY, {});
   H.hist = H.hist || {}; H.log = H.log || [];
   if (!H.level) H.level = "mid";
-  if (!NEW_OPTS.includes(H.newN)) H.newN = 7;
+  if (!DAY_OPTS.includes(H.dayN)) H.dayN = { 5: 10, 7: 15, 10: 20, 20: 30 }[H.newN] || 15;   // 예전 "하루 새 단어" 설정에서 옮김
   const save = () => local.set(KEY, H);
   const SEG = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ko", { granularity: "grapheme" }) : null;
   const em1 = t => { t = t || "✨"; return SEG ? ([...SEG.segment(t)][0] || { segment: t }).segment : [...t][0]; };
@@ -44,9 +44,17 @@ const Home = (function () {
   const posKey = p => (p || "").split(/[·(]/)[0];
   const box = w => (srs[w] ? srs[w].b : 0);
 
+  // 오늘의 새 단어에서 빼는 기본 단어(2026-12-24 사용자 결정): 뜻을 외우기보다 문장 속에서 익히는 말. 찾기·E북·예문·단어장에서는 그대로 씀
+  const BASIC = new Set(("the a an be is am are was were been being do does did have has had to of in on at by for from with as about into than up out off over " +
+    "and or but so if because that this these those it its i me my mine you your yours he him his she her hers we us our ours they them their theirs " +
+    "myself yourself himself herself itself ourselves themselves who whom whose which what when where why how there here not no nor yes " +
+    "can could will would shall should may might must cannot cant ought all any some more most much many both each every either neither such another other " +
+    "someone somebody something anyone anybody anything everyone everybody everything nobody nothing none " +
+    "just very too also only even then now well still while per " +
+    "yeah hey hi bye wow nope oh ooh gee blah ouch cos thou non anti semi vice").split(" "));
   function levelPool(levelK) {
     const L = LEVELS.find(x => x.k === levelK) || LEVELS[1];
-    const ok = e => e.lite && e.lite.h && !srs[e.w] && !knownW(e.w);
+    const ok = e => e.lite && e.lite.h && !BASIC.has(e.w) && !srs[e.w] && !knownW(e.w);
     let list;
     if (L.cat) list = ENTRIES.filter(e => ok(e) && catsOf(e).includes(L.cat));
     else {
@@ -61,14 +69,26 @@ const Home = (function () {
   function buildSet(newOverride) {
     const end = tomorrowStart();
     const due = Object.keys(srs).filter(w => srs[w].d < end && chunkOf(w)).sort((a, b) => srs[a].d - srs[b].d);
-    const rev = due.slice(0, 20);
-    const nNew = due.length > 20 ? 0 : (newOverride != null ? newOverride : H.newN);
-    const fresh = levelPool(H.level).slice(0, nNew).map(e => e.w);
+    // 하루 분량을 복습 먼저, 남는 자리는 새 단어로. 새 단어 자리는 1/5은 남겨 두되, 복습이 하루 분량보다 많이 밀리면 복습만
+    const N = newOverride != null ? newOverride : H.dayN, keep = due.length > N ? 0 : Math.ceil(N / 5);
+    const rev = due.slice(0, N - keep), nNew = N - rev.length;
+    // 새 단어는 내가 담은 단어가 먼저(먼저 담은 것부터), 모자라면 고른 수준에서 많이 쓰는 순으로
+    const mine = Object.values(wb).filter(x => !x.known && !srs[x.w] && !BASIC.has(x.w) && chunkOf(x.w)).sort((a, b) => (a.at || 0) - (b.at || 0)).map(x => x.w);
+    const fresh = [...new Set([...mine, ...levelPool(H.level).map(e => e.w)])].slice(0, nNew);
     H.set = { day: today(), items: [...rev, ...fresh], kinds: Object.fromEntries([...rev.map(w => [w, "r"]), ...fresh.map(w => [w, "n"])]),
-      done: {}, retry: [], retryDone: {}, ms: 0, overdue: Math.max(0, due.length - 20) };
+      done: {}, retry: [], retryDone: {}, ms: 0, overdue: due.length - rev.length };
     save();
   }
-  function ensureSet() { if (!H.set || H.set.day !== today()) buildSet(); return H.set; }
+  function ensureSet() {
+    if (!H.set || H.set.day !== today()) buildSet();
+    const s = H.set, bad = s.items.filter(w => BASIC.has(w) && s.kinds[w] === "n" && !s.done[w] && !srs[w]);
+    if (bad.length && V.mode !== "q") {   // 이미 만들어 둔 오늘 세트에 기본 단어가 있으면 그 자리만 다른 단어로
+      const next = levelPool(H.level).map(e => e.w).filter(w => !s.items.includes(w));
+      s.items = s.items.map(w => bad.includes(w) ? next.shift() : w).filter(Boolean);
+      bad.forEach(w => delete s.kinds[w]); s.items.forEach(w => { if (!s.kinds[w]) s.kinds[w] = "n"; }); save();
+    }
+    return s;
+  }
   const queue = () => { const s = H.set; return [...s.items.filter(w => !s.done[w]), ...s.retry.filter(w => !s.retryDone[w])]; };
   const firstPassLeft = () => H.set.items.filter(w => !H.set.done[w]).length;
   const finished = () => H.set && H.set.items.length > 0 && !queue().length;
@@ -77,7 +97,10 @@ const Home = (function () {
   function rate(w, r) {            // r: 2 확실해요, 1 찍었어요, 0 몰랐어요/틀림
     const now = Date.now(), cur = srs[w] || { b: 0, n: 0 };
     let b = cur.b, days = 1;
-    if (r === 2) { b = Math.min(b + 1, SRS_DAYS.length - 1); days = Math.max(1, SRS_DAYS[b]); }
+    if (cur.k) {   // '이미 알아요' 확인 문제(한 번만): 확실히 맞히면 다시 안 나옴, 아니면 두 칸부터 보통 복습
+      if (r === 2) { b = SRS_DAYS.length - 1; days = 36500; } else b = 2;
+    }
+    else if (r === 2) { b = Math.min(b + 1, SRS_DAYS.length - 1); days = Math.max(1, SRS_DAYS[b]); }
     else if (r === 0) b = Math.floor(b / 2);
     srs[w] = { b, d: addDays(now, days), n: (cur.n || 0) + 1, t: now }; srsSave();
   }
@@ -148,6 +171,7 @@ const Home = (function () {
   }
   function pickType(w) {
     const b = box(w), d = hd(w);
+    if ((srs[w] || {}).k) return "mean";
     if (b >= 5 && TTS.ok) return "listen";
     if (b >= 3) return "type";
     if (b === 2 && d.cz) return "cloze";
@@ -206,7 +230,7 @@ const Home = (function () {
   }
 
   function render() {
-    try { renderInner(); }
+    try { renderInner(); renderSet(); }
     catch (err) {
       const el = $("#view-home");
       if (el) el.innerHTML = `<div class="panel empty">홈을 그리다 오류가 났어요.<br><small>${esc(String(err && err.message || err))}</small><br><button class="btn" onclick="location.reload()">다시 열기</button></div>`;
@@ -261,19 +285,20 @@ const Home = (function () {
     let main;
     if (!total) main = `<section class="hd-card hd-word"><small>오늘</small><div class="w" style="font-size:1.75rem">쉬어 가는 날이에요</div><p>복습할 단어가 없어요. 책을 읽거나 새 단어를 찾아보세요.</p></section>`;
     else if (fin) main = `<section class="hd-card hd-word"><small>오늘</small><div class="w" style="font-size:1.75rem">${total}개 다 했어요</div><p>내일 복습할 단어는 ${dueTomorrow()}개예요.</p><button class="hd-start soft" data-h="summary">오늘 기록 보기</button></section>`;
-    else if (tw && hd(tw)) main = `<section class="hd-card hd-word" aria-label="다음 단어"><small>다음 단어</small><div class="w" lang="en">${esc(tw)}</div><p>${hookHtml(tw, hd(tw))}</p><button class="hd-start" data-h="tstart">맞혀 보기</button></section>`;
-    else main = `<section class="hd-card hd-word"><small>${revLeft ? "복습" : "한 번 더"}</small><div class="w" style="font-size:1.75rem">${left}개 남았어요</div><p>${revLeft ? "잊기 직전에 다시 보면 오래 남아요." : "아까 헷갈린 단어를 한 번 더 봐요."}</p><button class="hd-start" data-h="start">이어서 하기</button></section>`;
+    else if (tw && hd(tw)) main = `<section class="hd-card hd-word sm" aria-label="다음 단어"><div class="w" lang="en">${esc(tw)}</div><p>${hookHtml(tw, hd(tw))}</p><button class="hd-start soft" data-h="tstart">맞혀 보기</button></section>`;
+    else main = `<section class="hd-card hd-word"><small>${revLeft ? "복습" : "한 번 더"}</small><div class="w" style="font-size:1.75rem">${left}개 남았어요</div><p>${revLeft ? "잊기 직전에 다시 보면 오래 남아요." : "아까 헷갈린 단어를 한 번 더 봐요."}</p><button class="hd-start soft" data-h="start">이어서 하기</button></section>`;
     const yh = H.hist[dayKey(addDays(Date.now(), -1))];
     const yWrong = yh && yh.wrong ? yh.wrong.filter(w => s.items.includes(w) && !s.done[w]).slice(0, 3) : [];
     const tutLine = H.tut === "migrated" && !H.tutLineX ? `<div class="hd-tutline"><button class="linkbtn" data-h="t-again">새 홈 둘러보기</button><button class="linkbtn" data-h="t-linex" aria-label="닫기">${ic("x")}</button></div>` : "";
-    const lines = ebCard() + (yWrong.length && !fin ? `<button class="hd-line" data-h="start">${ic("edit")}<span><b>어제 헷갈린 단어 ${yWrong.length}개</b><small lang="en">${yWrong.map(esc).join(", ")}</small></span>${ic("next")}</button>` : "");
+    const lines = (yWrong.length && !fin ? `<button class="hd-line" data-h="start">${ic("edit")}<span><b>어제 헷갈린 단어 ${yWrong.length}개</b><small lang="en">${yWrong.map(esc).join(", ")}</small></span>${ic("next")}</button>` : "");
     const lvl = LEVELS.find(x => x.k === H.level) || LEVELS[1];
     const lvLeft = levelLeft(H.level);
-    const nextLv = lvLeft > 0 && lvLeft <= H.newN * 7 ? `<p class="hd-note">'${esc(lvl.t)}' 새 단어가 ${lvLeft}개 남았어요. 다 보면 다음 단계 단어가 이어서 나와요.</p>` : "";
+    const nextLv = lvLeft > 0 && lvLeft <= H.dayN * 7 ? `<p class="hd-note">'${esc(lvl.t)}' 새 단어가 ${lvLeft}개 남았어요. 다 보면 다음 단계 단어가 이어서 나와요.</p>` : "";
     const wk = week();
     return `<div class="hd">
       ${tutLine}
-      <div class="hd-prog"><b>오늘 ${doneN} / ${total}</b><div class="hd-track"><i style="width:${total ? Math.round(doneN / total * 100) : 0}%"></i></div><small>${fin ? "완료" : total ? `약 ${estMin(left)}분 남음` : ""}</small></div>
+      ${bookSec()}
+      <div class="hd-prog"><b>오늘의 단어 ${doneN} / ${total}</b><div class="hd-track"><i style="width:${total ? Math.round(doneN / total * 100) : 0}%"></i></div><small>${fin ? "완료" : total ? `약 ${estMin(left)}분 남음` : ""}</small></div>
       ${main}
       ${lines}
       ${s.overdue ? `<p class="hd-note">밀린 복습 ${s.overdue}개는 내일부터 나눠서 나와요.</p>` : ""}
@@ -283,25 +308,44 @@ const Home = (function () {
         <div class="hd-row" style="margin-top:14px"><span>외운 단어 <small>네 칸이 다 찬 단어</small></span><b>${new Set([...Object.keys(srs).filter(w => srs[w].b >= 4), ...Object.keys(wb).filter(w => wb[w].known)]).size}개</b></div>
         <div class="hd-row"><span>익히는 중</span><b>${Object.keys(srs).filter(w => srs[w].b > 0 && srs[w].b < 4).length}개</b></div>
       </section>
-      <details class="hd-card hd-set"><summary>학습 설정 <span style="color:var(--sub);font-weight:400">${esc(lvl.t)} · 새 단어 ${H.newN}개${H.plan ? " · " + fmtT(H.plan) : ""}</span></summary>
-        <div class="hd-opt"><span>수준</span>${LEVELS.map(L => `<button class="chip ${H.level === L.k ? "on" : ""}" data-h="lv" data-v="${L.k}">${L.t}</button>`).join("")}</div>
-        <div class="hd-opt"><span>하루 새 단어</span>${NEW_OPTS.map(n => `<button class="chip ${H.newN === n ? "on" : ""}" data-h="nn" data-v="${n}">${n}개</button>`).join("")}</div>
-        <div class="hd-opt"><span>매일 공부 시간 알림</span></div>${planHtml(true)}
-        <p class="hd-note">바꾼 설정은 내일 세트부터 적용돼요.${doneN === 0 ? ` <button class="linkbtn" data-h="rebuild">오늘 세트에 바로 적용</button>` : ""}</p>
-      </details>
       ${nextLv}
     </div>`;
   }
-  function ebCard() {
-    try {
-      const pos = ebPos(); const ids = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0));
-      if (!ids.length) return "";
-      const id = ids[0], p = pos[id];
-      const meta = (typeof libBooks === "function" ? libBooks() : []).find(b => b.id === id) || ((EB && EB.myBooks) || []).find(b => b.id === id);
-      if (!meta) return "";
-      const pct = p.total ? Math.round((p.page + 1) / p.total * 100) : 0;
-      return `<button class="hd-line" data-h="eb" data-v="${esc(id)}">${ic("book")}<span><b>${esc(meta.title)}</b><small>이어 읽기 ${pct}%</small></span>${ic("next")}</button>`;
-    } catch (e) { return ""; }
+  /* E북이 이 앱의 중심(2026-12-24 사용자 결정): 제목 바로 아래 = 이어 읽기(큰 표지) → 사진·파일·글 담기 → 책장 */
+  function renderSet() {   // 위쪽 설정 창의 학습 부분
+    const el = $("#setLearn"); if (!el || !H.set) return;
+    const doneN = Object.keys(H.set.done).length;
+    el.innerHTML = `<div class="hd-opt"><span>수준</span>${LEVELS.map(L => `<button class="chip ${H.level === L.k ? "on" : ""}" data-h="lv" data-v="${L.k}">${L.t}</button>`).join("")}</div>
+        <div class="hd-opt"><span>하루에 할 문제</span>${DAY_OPTS.map(n => `<button class="chip ${H.dayN === n ? "on" : ""}" data-h="nn" data-v="${n}">${n}개</button>`).join("")}</div>
+        <div class="hd-opt"><span>매일 공부 시간 알림</span></div>${planHtml(true)}
+        <p class="hd-note">복습할 단어가 먼저 나오고 남는 만큼 새 단어가 나와요. 바꾼 설정은 내일부터 적용돼요.${doneN === 0 ? ` <button class="linkbtn" data-h="rebuild">오늘 세트에 바로 적용</button>` : ""}</p>`;
+  }
+  function bookSec() {
+    if (!EB.libLoaded) { ebLib().then(() => { if (S.tab === "home" && V.mode === "home") render(); }); return `<section class="hd-card hb-now hb-wait"></section>`; }
+    const pos = ebPos(), all = [...libBooks(), ...EB.myBooks], by = id => all.find(b => b.id === id);
+    const pctOf = b => { const p = pos[b.id]; return p && p.total ? Math.min(100, Math.round((p.page + 1) / p.total * 100)) : 0; };
+    const read = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0)).map(by).filter(Boolean);
+    const easy = libBooks().filter(b => (bookMeta(b) || {}).lv === 1 && !pos[b.id]), now = read.find(b => pctOf(b) < 100) || read[0];
+    const top = now ? `<button class="hd-card hb-now" data-h="eb" data-v="${esc(now.id)}">${coverHtml(now)}
+        <span class="hb-in"><small>읽던 책</small><b>${esc(now.title)}</b>${bookMeta(now) ? `<em>${esc(bookMeta(now).ko)}</em>` : ""}
+        <span class="hb-bar"><i style="width:${pctOf(now)}%"></i></span><small>${pctOf(now)}% 읽음</small><span class="hb-go">이어 읽기</span></span></button>`
+      : easy.length ? `<button class="hd-card hb-now" data-h="eb" data-v="${esc(easy[0].id)}">${coverHtml(easy[0])}
+        <span class="hb-in"><small>첫 책으로 추천해요</small><b>${esc(easy[0].title)}</b><em>${esc((bookMeta(easy[0]) || {}).ko || "")}</em><small>${esc((bookMeta(easy[0]) || {}).d || "")}</small><span class="hb-go">읽기 시작</span></span></button>` : "";
+    const mine = [...EB.myBooks].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), seen = new Set([(now || easy[0] || {}).id]), row = [];
+    for (const b of [...mine.slice(0, 4), ...read.slice(0, 5), ...easy, ...libBooks().filter(b => (bookMeta(b) || {}).lv === 2)]) if (!seen.has(b.id) && row.length < 10) { seen.add(b.id); row.push(b); }
+    return `${top}
+      <section class="hd-card hb-add"><b>내 자료로 공부하기</b><p>책이나 문제지를 찍으면 글자를 읽어서 단어를 바로 눌러 볼 수 있어요</p>
+        <div><button class="btn" data-act="cam-shot">${ic("cam")}사진 찍기</button><label class="btn">${ic("file")}파일<input type="file" id="hmFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label><button class="btn" data-act="hm-paste">${ic("paste")}붙여넣기</button></div></section>
+      ${hlCard()}
+      <section class="hb-shelf"><div class="hb-h"><b>책장</b><button class="linkbtn" data-tab="ebook">전체 보기</button></div>
+        <div class="hb-row">${row.map(b => `<button data-h="eb" data-v="${esc(b.id)}">${coverHtml(b)}<span>${esc((bookMeta(b) || {}).ko || b.title)}</span>${b.ocr && b.ocr.done < b.ocr.total ? `<small>글자 읽는 중</small>` : pctOf(b) ? `<small>${pctOf(b)}%</small>` : ""}</button>`).join("")}</div></section>`;
+  }
+
+  function hlCard() {
+    if (V.hl === undefined) { V.hl = HL.pick(local.get("vocab.hl.last", "")); if (V.hl) local.set("vocab.hl.last", V.hl.k); }
+    const p = V.hl, b = p && bookById(p.id); if (!b || !((HL.all()[p.id] || { l: [] }).l[p.i])) return "";
+    return `<button class="hd-card hb-quote" data-h="hl" data-v="${esc(p.id)}" data-i="${p.i}"><small>내가 칠한 문장</small><q lang="en"><mark>${esc(p.x)}</mark></q>
+      <span class="hb-src">${coverHtml(b)}<span>${esc((bookMeta(b) || {}).ko || b.title)}</span>${ic("next")}</span></button>`;
   }
 
   /* ---------- 공부 시간 정하기(실행 의도) + 캘린더 알림 ---------- */
@@ -377,7 +421,7 @@ const Home = (function () {
       const ok = V.result === "ok", canConf = ok && !q.retry && q.type !== "type";
       const b = canConf && V.prev !== undefined ? ((V.prev || {}).b || 0) : box(q.w);
       const extra = V.result !== "no" ? "" : q.type === "type" ? `<div class="hq-yours">내가 쓴 답: ${esc(V.typed)}</div>` : V.picked != null ? `<div class="hq-yours">내가 고른 답: ${esc(q.choices[V.picked])}</div>` : "";
-      el.innerHTML = `<div class="hq">${top}${resultHtml(q, d, V.result, b, extra)}</div>` + foot(canConf
+      el.innerHTML = `<div class="hq">${top}${resultHtml(q, d, V.result, b, extra)}${wb[q.w] && wb[q.w].ctx ? `<section class="hq-mine"><small>내가 담은 문장${wb[q.w].bt ? " · " + esc(wb[q.w].bt) : ""}</small><p lang="en" data-ctx="${esc(wb[q.w].ctx)}">${tok(wb[q.w].ctx, q.w)}</p></section>` : ""}</div>` + foot(canConf
         ? `<button class="g" data-h="conf" data-v="1">찍었어요</button><button class="wide" data-h="conf" data-v="2">확실했어요</button>`
         : `<button data-h="next">다음</button>`);
       window.scrollTo(0, 0);
@@ -385,10 +429,10 @@ const Home = (function () {
     }
     const showUp = UPT[q.type] && !q.retry && !(H.seenUp || {})[q.type];
     el.innerHTML = `<div class="hq">${top}
-      ${showUp ? `<div class="hq-up">${UPT[q.type]}</div>` : `<div class="hq-lab">${LAB[q.type]}</div>`}
+      ${showUp ? `<div class="hq-up">${UPT[q.type]}</div>` : `<div class="hq-lab">${(srs[q.w] || {}).k ? "이미 안다고 한 단어 확인" : LAB[q.type]}</div>`}
       ${promptHtml(q, d)}
       ${q.type === "type" ? `<form class="hq-type" data-h-form="1"><input id="hqIn" lang="en" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(V.typed)}" aria-label="영어 단어 쓰기"><button class="btn">확인</button></form>` : choicesHtml(q, "pick")}
-      <button class="hq-idk" data-h="idk">몰라요</button></div>`;
+      <div class="hq-two"><button class="hq-idk" data-h="idk">몰라요</button>${canKnow(q) ? `<button class="hq-idk" data-h="already">이미 알아요</button>` : ""}</div></div>`;
     if (q.type === "type") { const i = $("#hqIn"); if (i) setTimeout(() => i.focus(), 30); }
   }
   function answer(kind, picked) {          // kind: ok / no / idk
@@ -408,6 +452,24 @@ const Home = (function () {
     }
     save();
     renderQ();
+  }
+  // 이미 알아요: 네 칸을 채우고 7일 뒤 한 번만 확인. 빈 자리는 다른 새 단어로 채움
+  const canKnow = q => !q.retry && H.set.kinds[q.w] === "n" && !srs[q.w];
+  function already() {
+    const s = H.set, w = V.q.w, at = s.items.indexOf(w);
+    if (!canKnow(V.q) || at < 0 || V.moving) return;
+    V.moving = true;
+    srs[w] = { b: 4, d: addDays(Date.now(), 7), n: 1, t: Date.now(), k: 1 }; srsSave();
+    const nw = levelPool(H.level).map(e => e.w).find(x => !s.items.includes(x));
+    if (nw) { s.items[at] = nw; s.kinds[nw] = "n"; } else s.items.splice(at, 1);
+    delete s.kinds[w]; save();
+    const undo = () => {
+      delete srs[w]; srsSave();
+      const j = nw ? s.items.indexOf(nw) : -1;
+      if (j >= 0 && !s.done[nw]) { s.items[j] = w; delete s.kinds[nw]; } else s.items.push(w);
+      s.kinds[w] = "n"; save(); if (V.mode === "q" && !V.result) nextQ(); else if (S.tab === "home" && V.mode !== "q") { V.mode = "home"; render(); }
+    };
+    needHome(nw ? [nw] : []).then(() => { V.moving = false; if (nw && !hd(nw)) { s.items = s.items.filter(x => x !== nw); save(); } if (V.mode === "q") nextQ(); toast(`'${w}' 네 칸을 채웠어요. 일주일 뒤 한 번만 확인할게요`, "취소", undo); });
   }
   function conf(v) {
     const q = V.q;
@@ -440,7 +502,7 @@ const Home = (function () {
     $("#view-home").innerHTML = `<div class="hd hd-done">
       <h2>오늘 ${s.items.length}개<br>다 했어요</h2>
       <p class="hd-stat">${fmtMs(h.ms || s.ms)} · 바로 맞힌 단어 ${h.ok}개${cmp}</p>
-      ${up.length ? `<section class="hd-card"><b>오늘 한 칸씩 찬 단어</b><div class="hd-rings">${up.map(w => `<div>${ring(box(w), picOf(MAP.get(w)), "t")}<b lang="en">${esc(w)}</b></div>`).join("")}</div><div class="hd-note" style="margin:0">네 칸이 다 차면 외운 단어가 돼요.</div></section>` : ""}
+      ${up.length ? `<section class="hd-card"><b>오늘 한 칸씩 찬 단어</b><div class="hd-rings">${up.map(w => `<div>${ring(box(w), picOf(MAP.get(w)), "t")}<b lang="en">${esc(w)}</b></div>`).join("")}</div><div class="hd-note" style="margin:0">매일 ${H.dayN}문제, 약 ${estMin(H.dayN)}분이에요. 설정에서 바꿀 수 있어요.</div></section>` : ""}
       <div class="hd-row"><span>내일 복습할 단어</span><b>${dt}개</b></div>
       ${h.wrong && h.wrong.length ? `<div class="hd-row"><span>내일 다시 볼 단어</span><b lang="en">${h.wrong.slice(0, 3).map(esc).join(", ")}${h.wrong.length > 3 ? ` 외 ${h.wrong.length - 3}개` : ""}</b></div>` : ""}
       <button class="hd-start" data-h="home" style="margin:24px 0 16px">홈으로</button>
@@ -483,16 +545,39 @@ const Home = (function () {
     function levelOrder() { return ENTRIES.filter(e => e.lite && e.lite.h).sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9)); }
     function start(replay) { V.mode = "tut"; T.step = "o1"; T.i = 0; T.cards = []; T.replay = !!replay; if (S.tab !== "home") setTab("home"); else render(); }
     function finishTut(how) { H.tut = how; save(); V.mode = "home"; render(); window.scrollTo(0, 0); }
-    const top = () => `<div class="tu-top"><span class="tu-dots" aria-label="${["o1", "o2", "o3", "o4"].indexOf(T.step) + 1} / 4단계">${["o1", "o2", "o3", "o4"].map(k => `<i class="${k === T.step ? "on" : ""}"></i>`).join("")}</span>
+    const top = () => `<div class="tu-top"><span class="tu-dots" aria-label="${["o1", "o2", "o3", "rg", "eb", "o4"].indexOf(T.step) + 1} / 6단계">${["o1", "o2", "o3", "rg", "eb", "o4"].map(k => `<i class="${k === T.step ? "on" : ""}"></i>`).join("")}</span>
       ${T.step === "o4" ? "" : `<span class="tu-skip"><button class="tu-link" data-h="t-import">기록 가져오기</button> · <button class="tu-link" data-h="t-skip">건너뛰기</button></span>`}</div>`;
     function render() {
       const el = $("#view-home");
       if (!T.easy) { el.innerHTML = `<div class="panel empty">준비 중…</div>`; if (!T.loading) { T.loading = true; pickWords().then(() => { T.loading = false; render(); }); } return; }
-      if (T.step === "o1") el.innerHTML = o1();
+      if (T.step === "rg") el.innerHTML = rg();
+      else if (T.step === "eb") { if (!EB.libLoaded) { ebLib().then(() => { if (V.mode !== "q" && T.step === "eb" && S.tab === "home") render(); }); return; } el.innerHTML = eb(); }
+      else if (T.step === "o1") el.innerHTML = o1();
       else if (T.step === "o2") el.innerHTML = o2();
       else if (T.step === "o3") el.innerHTML = o3();
       else el.innerHTML = o4();
     }
+    function rg() {   // 네 칸 원이 차는 과정(pickType·SRS_DAYS와 같은 내용이어야 함)
+      const pic = picOf(MAP.get(T.easy)), row = [["뜻을 맞혀요", "내일 다시"], ["한 번 더 뜻을 맞혀요", `${SRS_DAYS[2]}일 뒤에 다시`], ["문장 빈칸을 채워요", `${SRS_DAYS[3]}일 뒤에 다시`], ["영어로 직접 써요", "외운 단어가 돼요"]];
+      return `<div class="tu">${top()}
+        <h2 class="tu-h">네 칸을 채우면 외운 단어</h2>
+        <p class="tu-sub">맞힐 때마다 한 칸씩 차고, 문제도 조금씩 어려워져요.</p>
+        <section class="hd-card tu-rg">${row.map(([t, d], i) => `<div style="animation-delay:${i * .35}s">${ring(i + 1, pic, "t")}<span><b>${t}</b><small>${d}</small></span></div>`).join("")}</section>
+        <p class="tu-tip">'찍었어요'를 누르면 그대로, 틀리면 칸이 줄어요.</p>
+        <div class="hd-start-wrap"><button class="hd-start" data-h="t-rgn">다음</button></div></div>`;
+    }
+    const EB_SENT = "Burning with curiosity, she ran across the field after it.", EB_W = "curiosity";
+    function eb() {   // 이 앱의 특징: 읽다가 눌러서 담기 → 내일 오늘의 단어
+      const got = !!wb[EB_W];
+      return `<div class="tu">${top()}
+        <h2 class="tu-h">${got ? "담았어요" : "이제 책에서 해 볼까요?"}</h2>
+        <p class="tu-sub">${got ? "내일부터 오늘의 단어에 이 문장과 함께 나와요." : "점선 단어를 누르고 단어장에 담아 보세요."}</p>
+        <section class="hd-card tu-book"><div class="tu-src">${coverHtml({ id: "pd-aliceinwonderland", title: "Alice" })}<span>이상한 나라의 앨리스</span></div>
+          <p class="tu-sent" lang="en" data-ctx="${esc(EB_SENT)}">${tok(EB_SENT)}</p></section>
+        <ul class="tu-feat"><li>${ic("book")}<span>영어 소설 60권이 들어 있어요</span></li><li>${ic("cam")}<span>사진을 찍거나 내 파일을 열면 어떤 글이든 이렇게 읽을 수 있어요</span></li></ul>
+        <div class="hd-start-wrap"><button class="hd-start ${got ? "" : "soft"}" data-h="t-ebn">다음</button></div></div>`;
+    }
+    const saved = () => { if (V.mode === "tut" || needTut()) { if (T.step === "eb" && S.tab === "home") render(); } };
     function o1() {
       const d = hd(T.easy);
       return `<div class="tu">${top()}
@@ -511,7 +596,7 @@ const Home = (function () {
       const opts = [["elem", "초등", "기초 생활 단어"], ["mid", "중등", "학교 기본 단어"], ["high", "고등", "수능·독해 단어"], ["toeic", "토익 핵심", "직장·시험 단어"], ["talk", "회화", "말할 때 자주 쓰는 단어"], ["mid", "잘 모르겠어요", "중등부터 시작해요"]];
       return `<div class="tu">${top()}
         <h2 class="tu-h">어디서부터 시작할까요?</h2>
-        <p class="tu-sub">나중에 홈의 학습 설정에서 언제든 바꿀 수 있어요.</p>
+        <p class="tu-sub">나중에 설정에서 언제든 바꿀 수 있어요.</p>
         <div class="tu-lv">${opts.map(([k, t, sub]) => `<button data-h="t-lv" data-v="${k}"><b>${t}</b><small>${sub}</small></button>`).join("")}</div></div>`;
     }
     function o3q() {
@@ -568,9 +653,9 @@ const Home = (function () {
       T.i++; T.q = null;
       if (T.i >= 3) {
         // 미니 라운드 단어는 오늘 세트에서 차감: 새 단어 수를 그만큼 줄여 세트를 다시 만듦
-        if (!H.set || !Object.keys(H.set.done || {}).length) buildSet(Math.max(0, H.newN - T.cards.length));
-        H.tut = "done"; save();
-        T.step = "o4";
+        if (!H.set || !Object.keys(H.set.done || {}).length) buildSet(Math.max(0, H.dayN - T.cards.length));
+        H.tut = "done"; save(); V.mode = "tut";
+        T.step = "rg"; window.scrollTo(0, 0);
         prepare().then(render);
         return;
       }
@@ -578,8 +663,14 @@ const Home = (function () {
     }
     function click(a, el) {
       const v = el.dataset.v;
-      if (a === "t-next") { T.step = "o2"; render(); }
-      else if (a === "t-lv") { H.level = v; save(); T.step = "o3"; T.i = 0; T.q = null; render(); }
+      if (a === "t-next") { T.step = "o2"; render(); window.scrollTo(0, 0); }
+      else if (a === "t-rgn") { T.step = "eb"; render(); window.scrollTo(0, 0); }
+      else if (a === "t-ebn") { T.step = "o4"; render(); window.scrollTo(0, 0); }
+      else if (a === "t-lv") {
+        H.level = v; save(); T.step = "o3"; T.i = 0; T.q = null;
+        const c = levelPool(v).slice(0, 40).map(e => e.w);   // 두 번째 연습 단어는 고른 수준에서
+        needHome(c).then(() => { T.hard = c.find(w => { const d = hd(w); return w !== T.easy && d && d.aha && d.sc && d.q; }) || T.hard; render(); });
+      }
       else if (a === "t-pick") { const i = +el.dataset.i; answer(i === T.q.ans ? "ok" : "no", i); }
       else if (a === "t-idk") answer("idk", null);
       else if (a === "t-conf") conf(+v);
@@ -591,13 +682,13 @@ const Home = (function () {
       else return false;
       return true;
     }
-    return { render, start, click };
+    return { render, start, click, saved };
   })();
 
   /* ---------- 이벤트 ---------- */
   document.addEventListener("click", ev => {
     const el = ev.target.closest("[data-h]");
-    if (!el || !el.closest("#view-home")) return;
+    if (!el || !el.closest("#view-home,#setLearn")) return;
     const a = el.dataset.h, v = el.dataset.v;
     if (a === "plan") { H.plan = v || null; H.ask = H.ask || {}; if (v) H.ask.planDone = Date.now(); save(); render(); return; }
     if (a === "t-ask" && V.mode !== "tut") { H.ask = H.ask || {}; H.ask[v] = Date.now(); if (v === "plan") V.planOpen = false; save(); render(); return; }
@@ -608,14 +699,16 @@ const Home = (function () {
     else if (a === "tstart") { const w = teaserWord(); if (!w) { V.mode = "q"; nextQ(); return; } V.q = teaserQ(w); V.picked = null; V.typed = ""; V.result = null; V.mode = "q"; V.t0 = Date.now(); window.scrollTo(0, 0); renderQ(); }
     else if (a === "pick") { const i = +el.dataset.i; answer(i === V.q.ans ? "ok" : "no", i); }
     else if (a === "idk") answer("idk", null);
+    else if (a === "already") already();
     else if (a === "conf") conf(+v);
     else if (a === "next") nextQ();
     else if (a === "quit") { V.mode = "home"; render(); }
     else if (a === "home" || a === "summary") { V.planOpen = false; V.mode = a === "summary" ? "done" : "home"; render(); }
     else if (a === "detail") { const w = V.q.w; document.body.classList.remove("hq-on"); setTab("study"); select(w); }
-    else if (a === "eb") { setTab("ebook"); setTimeout(() => openBookById(v), 50); }
+    else if (a === "eb") { EB.from = "home"; setTab("ebook"); openBookById(v); }
+    else if (a === "hl") HL.go(v, +el.dataset.i, "home");
     else if (a === "lv") { H.level = v; save(); render(); }
-    else if (a === "nn") { H.newN = +v; save(); render(); }
+    else if (a === "nn") { H.dayN = +v; save(); render(); }
     else if (a === "rebuild") { buildSet(); render(); }
   }, true);   // 다른 클릭 처리가 화면을 다시 그리기 전에 먼저 받음
   document.addEventListener("submit", ev => {
@@ -644,5 +737,5 @@ const Home = (function () {
   // 연습 탭 퀴즈도 같은 오답 규칙을 씀
   const distract = (w, n) => { const r = qOf(w); return shuffle(candidates(w).slice(0, 12)).map(qOf).filter(q => q && q !== r).slice(0, n); };
 
-  return { render, prepare, back, tutorial: () => Tut.start(true), distract, qOf, state: () => H, dayKey, today };
+  return { render, renderSet, saved: () => Tut.saved(), basic: w => BASIC.has(w), fresh() { V.hl = undefined; }, prepare, back, tutorial: () => Tut.start(true), distract, qOf, state: () => H, dayKey, today };
 })();
