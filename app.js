@@ -333,7 +333,7 @@ const TTS = {
     for (let i = 0; i < list.length; i++) { onEach && onEach(i); try { await this.say(list[i]); } catch (e) {} if (run !== this.run) return; }
     onEach && onEach(-1);
   },
-  one(text, done, keep) {   // 한 문장 읽고 끝나면 알림(따라 읽기·이어 듣기). 그 사이 멈추거나 다른 것을 읽으면 알리지 않음
+  one(text, done, keep) {   // 한 문장 읽고 끝나면 알림(이어 듣기). 그 사이 멈추거나 다른 것을 읽으면 알리지 않음
     if (!keep) readEnd();
     const run = ++this.run, end = () => { if (run === this.run) done(); };
     if (this.nat) { this.say(text).catch(() => {}).then(end); return; }
@@ -425,7 +425,7 @@ document.addEventListener("click", e => {
   const t = e.target.closest(".tok");
   if (!t) return;
   e.preventDefault(); e.stopPropagation();
-  if (ST.mode && t.closest("#reader")) { const s = t.closest(".sent"); if (s) ST.pick(s); return; }   // 따라 읽기·문장 구조 모드: 단어 대신 문장 고르기
+  if (ST.mode && t.closest("#reader")) { const s = t.closest(".sent"); if (s) ST.pick(s); return; }   // 문장 구조 모드: 단어 대신 문장 고르기
   const ctxEl = t.closest("[data-ctx]");
   onWordClick(t.dataset.w, ctxEl ? ctxEl.dataset.ctx : "", t.textContent.replace(/’/g, "'"), t);
 }, true);
@@ -1798,7 +1798,6 @@ function renderReader() {
   rdLayout();
   if (READ.on) { const x = readSents()[READ.i]; if (x && rdPageOf(x) >= 0) x.classList.add("playing"); }
   ST.afterRender();
-  if (settings.ebCheck) rdLayout();   // ✓ 표시가 붙으면 줄이 밀리므로 다시 나눔
   rdFonts();
   if (!local.get("vocab.rd.hint", 0)) { local.set("vocab.rd.hint", 1); setTimeout(() => toast("옆으로 밀면 다음 쪽, 위쪽 제목을 누르면 메뉴가 나와요"), 500); }
 }
@@ -1853,7 +1852,7 @@ function rdFlip(d) {   // 손으로 넘김. 듣는 중이면 넘긴 쪽부터 �
   if (on && !edge) readStart();
 }
 function rdGo(d) {
-  ST.sel = -1; ST.clearRec();
+  ST.sel = -1;
   const EASE = "transform .24s cubic-bezier(.2,.7,.3,1)", to = RD.pg + d;
   if (to >= 0 && to < RD.n) { RD.pg = to; RD.art.style.transition = EASE; rdMove(0); rdKeepPos(); rdLabel(); ST.afterPage(); return; }
   const s = RD.sec + d;
@@ -1863,7 +1862,7 @@ function rdGo(d) {
   RD.art.style.transition = "none"; rdMove(d * RD.W * .6); RD.art.style.opacity = .2; RD.art.getBoundingClientRect();
   RD.art.style.transition = EASE + ",opacity .2s"; RD.art.style.opacity = ""; rdMove(0);
 }
-function rdTo(pi, ti = 0) { TTS.stop(); ST.sel = -1; ST.clearRec(); EB.pos = { pi: Math.min(Math.max(pi, 0), EB.paras.length - 1), ti }; renderReader(); }
+function rdTo(pi, ti = 0) { TTS.stop(); ST.sel = -1; EB.pos = { pi: Math.min(Math.max(pi, 0), EB.paras.length - 1), ti }; renderReader(); }
 const rdSeek = v => { const T = EB.cum[EB.cum.length - 1] * v / 1000; let i = EB.cum.findIndex(c => c > T) - 1; if (i < 0) i = v ? EB.paras.length - 1 : 0; rdTo(i); };
 /* 듣기: 지금 쪽부터 책 끝까지 문장을 하나씩 이어 읽고, 쪽도 따라 넘어감 */
 const READ = { on: false, i: 0, short: 0, t: 0, lock: null };
@@ -2085,7 +2084,7 @@ document.addEventListener("click", ev => {
     case "bkApply": Backup.apply(); break;
     case "bkBannerX": Backup.hideBanner(); break;
     case "pop-close": closePop(); break;
-    case "eb-lib": EB.edit = false; TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
+    case "eb-lib": EB.edit = false; TTS.stop(); ST.mode = null; ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
     case "eb-prev": rdFlip(-1); break;
     case "eb-next": rdFlip(1); break;
     case "rd-menu": rdMenu(); break;
@@ -2138,7 +2137,7 @@ document.addEventListener("click", ev => {
     case "pop-hl": {
       const ks = hlKeys(POP.k, d.s), off = hlOn(ks);
       ks.forEach(k => { if (off) delete EB.ann.hl[k]; else EB.ann.hl[k] = { t: "hl", c: "#fde68a" }; });
-      ANN.save(); applyHl(RD.art); renderPop(null); break;
+      ANN.save(); applyHl(RD.art); renderPop(null); { const b = $("#stHlBtn b"), q = $("#stPanel"); if (b) b.textContent = ST.hlList().length; if (q && ST.panel === "hl") q.outerHTML = ST.panelHtml(); } break;
     }
     case "eb-spread": settings.ebSpread = !rdTwo(); saveSettings(); renderReader(); break;
     case "eb-read": { if (READ.on) TTS.stop(); else readStart(); break; }   // 메뉴는 열어 둬서 켜짐(색)을 보여 줌
@@ -2360,7 +2359,7 @@ function goBack() {
   if ($("#settings").classList.contains("on")) { $("#settings").classList.remove("on"); return true; }
   if (S.tab === "home" && typeof Home !== "undefined" && Home.back()) return true;
   if (S.tab === "ebook" && EB.mode === "read" && RD.menu && !EB.edit) { rdMenu(false); return true; }
-  if (S.tab === "ebook" && EB.mode === "read") { EB.edit = false; TTS.stop(); ST.mode = null; ST.clearRec(); ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); return true; }
+  if (S.tab === "ebook" && EB.mode === "read") { EB.edit = false; TTS.stop(); ST.mode = null; ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); return true; }
   if (document.body.classList.contains("m-detail")) { closeDetail(); return true; }
   while (TAB_HIST.length) { const t = TAB_HIST.pop(); if (t !== S.tab) { setTab(t, true); return true; } }
   if (S.tab !== "home") { setTab("home", true); return true; }

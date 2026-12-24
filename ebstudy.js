@@ -4,15 +4,15 @@
    1. 단어 설명 창 강화 (상세판 아하·느낌·어원 + ✓ 아는 단어)
    2. 아는 단어·모르는 단어 자동 색칠 (켜기/끄기) · 이 쪽 새 단어 미리 보기 · 책별 아는 단어 비율
    3. 책 속 문장 빈칸 퀴즈 (퀴즈 탭)
-   4. 읽기 속도 · 따라 읽기(문장 듣기 → 내 목소리 녹음 → 번갈아 듣기)
+   4. 문장 듣기는 단어 설명 창에(app.js hlBtns)
    5. 문단마다 이해함/애매함 체크 + 애매한 문단 모아 보기 · 문장 구조 보기(자동 분석)
    6. 연속 학습일·읽은 시간·이번 주 새 단어 · 완독 카드
    ===================================================================== */
 const ST = {
   known: {}, stats: { days: {}, books: {} }, cov: {}, dev: "",
-  mode: null,          // null | "shadow" 따라 읽기 | "parse" 문장 구조
-  panel: null,         // null | "new" 이 쪽 새 단어 | "unclear" 애매한 문단
-  sel: -1, rec: null, myUrl: null, recOn: false,
+  mode: null,          // null | "parse" 문장 구조
+  panel: null,         // null | "new" 이 쪽 새 단어 | "hl" 형광펜 모아 보기
+  sel: -1,
   lastAct: 0, pageT0: 0, pageKey: "",
   lc: new Map(),
 
@@ -95,20 +95,34 @@ const ST = {
 
   /* ---------- 읽기 화면에 붙는 것들 ---------- */
   barHtml() {
-    const und = Object.values((EB.ann && EB.ann.und) || {}).filter(v => v === 2).length;
     const on = !!settings.ebUnk, lv = settings.ebLv ?? 2;
     return `<div class="st-lv"><div class="st-lvrow"><button class="btn sm ${on ? "on" : ""}" id="stUnk" data-act="st-unk" aria-pressed="${on}">모르는 단어</button>
       <div class="st-seg ${on ? "" : "off"}" role="group" aria-label="내 수준">${[1, 2, 3, 4].map(n => `<button data-act="st-lv" data-v="${n}" class="${lv === n ? "on" : ""}" aria-pressed="${on && lv === n}">${LV[n]}</button>`).join("")}</div></div>
-      <p>${on ? `내 수준: ${LV[lv]}. 이보다 어려운 단어에 점선을 그어요` : "모르는 단어에 점선을 긋지 않아요"}</p></div>
+      <p>${on ? `${LV[lv]} 단어까지 안다고 보고, ${LV[lv + 1]}부터 점선을 그어요` : "모르는 단어에 점선을 긋지 않아요"}</p></div>
     <div class="st-bar">
       <button class="btn sm ${this.panel === "new" ? "on" : ""}" data-act="st-panel" data-p="new" id="stNewBtn">새 단어 <b>…</b></button>
       <button class="btn sm ${this.mode === "parse" ? "on" : ""}" data-act="st-mode" data-m="parse" title="문장을 누르면 주어·동사를 색으로 구분">문장 구조</button>
-      <button class="btn sm ${settings.ebCheck ? "on" : ""}" data-act="st-check" title="문단마다 이해함/애매함 표시">문단 체크</button>
-      ${und ? `<button class="btn sm ${this.panel === "unclear" ? "on" : ""}" data-act="st-panel" data-p="unclear">애매한 문단 ${und}</button>` : ""}
+      <button class="btn sm ${this.panel === "hl" ? "on" : ""}" data-act="st-panel" data-p="hl" id="stHlBtn" title="칠해 둔 형광펜 모아 보기">형광펜 <b>${this.hlList().length}</b></button>
       <button class="btn sm" data-act="st-quiz" title="이 책에서 담은 단어로 문장 빈칸 퀴즈">복습 퀴즈</button>
     </div>
-    ${this.mode ? `<div class="tip st-tip">${this.mode === "shadow" ? "<b>따라 읽기</b>: 문장을 누르면 아래에서 원래 소리 → 내 목소리 녹음 → 번갈아 듣기를 할 수 있어요." : "<b>문장 구조</b>: 문장을 누르면 주어·동사·목적어를 색으로 나눠 보여 줘요. 자동 분석이라 틀릴 수 있어요."} 단어 설명 창은 이 모드를 끄면 다시 떠요.</div>` : ""}
+    ${this.mode ? `<div class="tip st-tip">${"<b>문장 구조</b>: 문장을 누르면 주어·동사·목적어를 색으로 나눠 보여 줘요. 자동 분석이라 틀릴 수 있어요."} 단어 설명 창은 이 모드를 끄면 다시 떠요.</div>` : ""}
     ${this.panelHtml()}`;
+  },
+  /* 형광펜 목록: 이어서 칠한 낱말은 한 곳으로 묶음. 문장 전체를 칠했으면 문장 그대로 */
+  hlList() {
+    const hl = (EB.ann && EB.ann.hl) || {}, by = {}; for (const k in hl) { const [p, t] = k.split(":").map(Number); (by[p] = by[p] || new Set()).add(t); }
+    const out = [], box = document.createElement("div");
+    for (const pi of Object.keys(by).map(Number).sort((a, b) => a - b)) {
+      if (!EB.paras[pi]) continue;
+      box.innerHTML = sentHtml(EB.paras[pi]); let n = 0;
+      box.querySelectorAll(".sent").forEach(s => {
+        const ts = [...s.querySelectorAll(".tok")], on = ts.map((_, i) => by[pi].has(n + i));
+        if (ts.length && on.every(Boolean)) out.push({ pi, t: s.dataset.ctx, ks: ts.map((_, i) => pi + ":" + (n + i)) });
+        else for (let i = 0; i < ts.length; i++) if (on[i]) { const a = i; while (on[i + 1]) i++; out.push({ pi, t: ts.slice(a, i + 1).map(x => x.textContent).join(" "), ks: ts.slice(a, i + 1).map((_, q) => pi + ":" + (n + a + q)) }); }
+        n += ts.length;
+      });
+    }
+    return out;
   },
   panelHtml() {
     if (this.panel === "new") {
@@ -124,13 +138,12 @@ const ST = {
           : `<div class="muted" style="padding:6px 2px">이 쪽에는 새 단어가 없어요</div>`}
       </div>`;
     }
-    if (this.panel === "unclear") {
-      const und = (EB.ann && EB.ann.und) || {};
-      const ps = Object.keys(und).filter(k => und[k] === 2).map(Number).sort((a, b) => a - b);
+    if (this.panel === "hl") {
+      const ls = this.hlList(), T = EB.cum[EB.cum.length - 1] || 1;
       return `<div class="panel st-panel" id="stPanel">
-        <div class="st-ph"><b>애매했던 문단 ${ps.length}개</b><span class="muted">다시 읽고 이해되면 ✓를 눌러요</span><button class="pop-x" data-act="st-panel" data-p="unclear" title="닫기">${ic("x")}</button></div>
-        ${ps.map(i => `<div class="st-un"><button class="st-unp" data-act="st-jump" data-p="${i}"><span class="muted">${Math.round(EB.cum[i] / EB.cum[EB.cum.length - 1] * 100)}%</span> ${esc(EB.paras[i].slice(0, 140))}${EB.paras[i].length > 140 ? "…" : ""}</button>
-          <button class="btn sm" data-act="st-und" data-p="${i}" data-v="1">이해함</button></div>`).join("") || `<div class="muted">애매한 문단이 없어요</div>`}
+        <div class="st-ph"><b>칠해 둔 형광펜 ${ls.length}곳</b><span class="muted">누르면 그 자리로 가요</span><button class="pop-x" data-act="st-panel" data-p="hl" title="닫기">${ic("x")}</button></div>
+        ${ls.map((x, i) => `<div class="st-un"><button class="st-unp" data-act="st-hlgo" data-i="${i}"><span class="muted">${Math.round(EB.cum[x.pi] / T * 100)}%</span> <mark>${esc(x.t.length > 140 ? x.t.slice(0, 140) + "…" : x.t)}</mark></button>
+          <button class="btn sm" data-act="st-hldel" data-i="${i}">지우기</button></div>`).join("") || `<div class="muted">아직 칠한 곳이 없어요. 책에서 단어를 누르면 나오는 창에서 칠할 수 있어요</div>`}
       </div>`;
     }
     return "";
@@ -138,21 +151,11 @@ const ST = {
   dockHtml() {
     if (!this.mode) return "";
     const ss = this.sents(), s = ss[this.sel];
-    if (!s) return `<div class="st-dock"><span class="muted">${this.mode === "shadow" ? "따라 읽을 문장을 눌러 주세요" : "구조를 볼 문장을 눌러 주세요"}</span></div>`;
+    if (!s) return `<div class="st-dock"><span class="muted">구조를 볼 문장을 눌러 주세요</span></div>`;
     const text = s.dataset.ctx;
-    if (this.mode === "parse") return `<div class="st-dock parse"><div class="st-dh"><b>문장 구조</b><span class="muted">자동 분석이라 틀릴 수 있어요</span>
+    return `<div class="st-dock parse"><div class="st-dh"><b>문장 구조</b><span class="muted">자동 분석이라 틀릴 수 있어요</span>
         <button class="btn sm" data-act="st-sent" data-d="-1">${ic("prev")}</button><button class="btn sm" data-act="st-sent" data-d="1">${ic("next")}</button><button class="pop-x" data-act="st-mode" data-m="parse">${ic("x")}</button></div>
       ${Parse.html(text)}</div>`;
-    return `<div class="st-dock"><div class="st-dh"><b>따라 읽기</b><span class="muted">${this.sel + 1} / ${ss.length} 문장</span><button class="pop-x" data-act="st-mode" data-m="shadow">${ic("x")}</button></div>
-      <div class="st-dt" data-ctx="${esc(text)}">${tok(text)}</div>
-      <div class="st-db">
-        <button class="btn sm" data-act="st-sent" data-d="-1">이전</button>
-        <button class="btn sm primary" data-act="st-play">${ic("play")}원래 소리</button>
-        <button class="btn sm ${this.recOn ? "rec" : ""}" data-act="st-rec">${this.recOn ? "녹음 끝" : "내 목소리 녹음"}</button>
-        <button class="btn sm" data-act="st-mine" ${this.myUrl ? "" : "disabled"}>${ic("play")}내 목소리</button>
-        <button class="btn sm" data-act="st-both" ${this.myUrl ? "" : "disabled"}>⇄ 번갈아</button>
-        <button class="btn sm" data-act="st-sent" data-d="1">다음</button>
-      </div></div>`;
   },
   sents() { return [...document.querySelectorAll("#reader .sent")].filter(x => /[A-Za-z]/.test(x.dataset.ctx) && onPage(x)); },
   redock() { const d = document.querySelector(".st-dock"); if (d) d.outerHTML = this.dockHtml(); document.querySelectorAll("#reader .sent").forEach(x => x.classList.remove("stsel")); const s = this.sents()[this.sel]; if (s) s.classList.add("stsel"); },
@@ -172,54 +175,18 @@ const ST = {
     if (settings.ebUnk) this.markUnk();
     const b = $("#stNewBtn"); if (b) b.innerHTML = `새 단어 <b>${this.pageUnk().length}</b>`;
     if (this.panel === "new") { const p = $("#stPanel"); if (p) p.outerHTML = this.panelHtml(); }
-    const und = (EB.ann && EB.ann.und) || {};
-    r.querySelectorAll("p[data-p]").forEach(p => {
-      const v = und[p.dataset.p] || 0;
-      p.classList.toggle("und1", v === 1); p.classList.toggle("und2", v === 2);
-      if (settings.ebCheck) p.insertAdjacentHTML("beforeend", `<span class="pchk"><button data-act="st-und" data-p="${p.dataset.p}" data-v="1" class="${v === 1 ? "on" : ""}" title="이해했어요">✓</button><button data-act="st-und" data-p="${p.dataset.p}" data-v="2" class="${v === 2 ? "on" : ""}" title="애매해요 — 나중에 모아 보기">?</button></span>`);
-    });
     this.redock();
     // 쪽이 바뀌었으면 머문 시간 다시 재기
     const key = EB.book.id + "|" + EB.page;
     if (key !== this.pageKey) { this.pageKey = key; this.pageT0 = Date.now(); this.lastAct = Date.now(); }
   },
 
-  /* ---------- 따라 읽기 ---------- */
+  /* ---------- 문장 구조: 누른 문장 고르기 ---------- */
   pick(sentEl) {
     const i = this.sents().indexOf(sentEl); if (i < 0) return;
-    if (i !== this.sel) { this.sel = i; this.clearRec(); }
-    this.redock();
-    if (this.mode === "shadow") this.play();
+    this.sel = i; this.redock();
   },
-  play(after) {
-    const s = this.sents()[this.sel]; if (!s) return;
-    if (!TTS.ok) { toast("이 브라우저는 음성 읽기를 지원하지 않아요"); return; }
-    document.querySelectorAll("#reader .sent.playing").forEach(x => x.classList.remove("playing"));
-    s.classList.add("playing"); TTS.one(s.dataset.ctx, () => { s.classList.remove("playing"); if (after) after(); });
-  },
-  clearRec() { if (this.myUrl) URL.revokeObjectURL(this.myUrl); this.myUrl = null; if (this.recOn) this.stopRec(); },
-  async rec() {
-    if (this.recOn) return this.stopRec();
-    if (!navigator.mediaDevices || !window.MediaRecorder) { toast("이 화면에서는 녹음을 쓸 수 없어요"); return; }
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch (e) { toast("마이크를 쓸 수 없어요. 브라우저의 마이크 권한을 허용해 주세요 (Claude 앱 안 화면에서는 막혀 있을 수 있어요)"); return; }
-    TTS.stop();
-    const chunks = [], mr = new MediaRecorder(stream);
-    mr.ondataavailable = e => chunks.push(e.data);
-    mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); if (this.myUrl) URL.revokeObjectURL(this.myUrl); this.myUrl = URL.createObjectURL(new Blob(chunks, { type: mr.mimeType || "audio/webm" })); this.recOn = false; this.redock(); };
-    this.rec_ = mr; mr.start(); this.recOn = true; this.redock();
-    this.recTimer = setTimeout(() => this.stopRec(), 20000);
-  },
-  stopRec() { clearTimeout(this.recTimer); if (this.rec_ && this.rec_.state !== "inactive") this.rec_.stop(); },
-  mine(after) { if (!this.myUrl) return; const a = new Audio(this.myUrl); a.onended = () => after && after(); a.play().catch(() => toast("녹음을 재생하지 못했어요")); },
 
-  /* ---------- 문단 체크 ---------- */
-  setUnd(i, v) {
-    EB.ann.und = EB.ann.und || {};
-    if (EB.ann.und[i] === v) delete EB.ann.und[i]; else EB.ann.und[i] = v;
-    ANN.save(); renderReader();
-  },
   jump(i) {
     this.panel = null; RD.menu = false; rdTo(i);
     const p = document.querySelector(`#reader p[data-p="${i}"]`); if (p) { p.classList.add("flash"); setTimeout(() => p.classList.remove("flash"), 1600); }
@@ -278,7 +245,7 @@ const ST = {
     const meta = EB.book, bk = this.book(id);
     const added = Object.values(wb).filter(x => x.book === id), ctxN = added.filter(x => x.ctx).length;
     const knownN = Object.values(this.known).filter(k => k.k && k.b === id).length;
-    const marks = Object.keys((EB.ann && EB.ann.hl) || {}).length, und = Object.values((EB.ann && EB.ann.und) || {}).filter(v => v === 2).length;
+    const marks = this.hlList().length;
     const c = this.cov[id];
     const m = document.createElement("div");
     m.id = "stModal"; m.innerHTML = `<div class="st-modal panel">
@@ -291,10 +258,9 @@ const ST = {
         <div><b>${(meta.words || countWords(EB.paras)).toLocaleString()}</b><span>읽은 단어 수</span></div>
         ${c ? `<div><b>${c.pct}%</b><span>지금 아는 단어 비율</span></div>` : ""}
       </div>
-      <p class="muted" style="font-size:.65625rem">단어장에 담은 단어 ${added.length}개 · 아는 단어로 표시 ${knownN}개 · 형광펜·밑줄 ${marks}곳${und ? ` · 애매한 문단 ${und}개` : ""}</p>
+      <p class="muted" style="font-size:.65625rem">단어장에 담은 단어 ${added.length}개 · 아는 단어로 표시 ${knownN}개 · 형광펜 ${marks}곳</p>
       <div class="bar" style="justify-content:center">
         ${ctxN ? `<button class="btn primary" data-act="st-quiz">이 책 단어 퀴즈</button>` : ""}
-        ${und ? `<button class="btn" data-act="st-panel" data-p="unclear">애매한 문단 다시 보기</button>` : ""}
         <button class="btn" data-act="st-close">닫기</button>
       </div></div>`;
     document.body.appendChild(m);
@@ -605,14 +571,10 @@ document.addEventListener("click", ev => {
       if (POP && POP.w === w) renderPop(null);
       break;
     }
-    case "st-mode": TTS.stop(); RD.menu = false; ST.clearRec(); ST.mode = ST.mode === d.m ? null : d.m; ST.sel = -1; renderReader(); break;
-    case "st-sent": { const n = ST.sents().length; if (!n) break; if (ST.sel >= 0 && ST.sel + (+d.d) >= n && !EB.atEnd) { rdFlip(1); ST.sel = 0; } else ST.sel = Math.min(Math.max(ST.sel + (+d.d), 0), n - 1); ST.clearRec(); ST.redock(); const s = ST.sents()[ST.sel]; if (ST.mode === "shadow") ST.play(); break; }
-    case "st-play": ST.play(); break;
-    case "st-rec": ST.rec(); break;
-    case "st-mine": ST.mine(); break;
-    case "st-both": ST.play(() => setTimeout(() => ST.mine(), 300)); break;
-    case "st-check": settings.ebCheck = !settings.ebCheck; saveSettings(); renderReader(); break;
-    case "st-und": ST.setUnd(d.p, +d.v); break;
+    case "st-mode": TTS.stop(); RD.menu = false; ST.mode = ST.mode === d.m ? null : d.m; ST.sel = -1; renderReader(); break;
+    case "st-sent": { const n = ST.sents().length; if (!n) break; if (ST.sel >= 0 && ST.sel + (+d.d) >= n && !EB.atEnd) { rdFlip(1); ST.sel = 0; } else ST.sel = Math.min(Math.max(ST.sel + (+d.d), 0), n - 1); ST.redock(); const s = ST.sents()[ST.sel]; break; }
+    case "st-hlgo": { const x = ST.hlList()[+d.i]; if (!x) break; ST.panel = null; RD.menu = false; const [pi, ti] = x.ks[0].split(":").map(Number); rdTo(pi, ti); x.ks.forEach(k => { const t = document.querySelector(`#reader .tok[data-k="${k}"]`); if (t) { t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1600); } }); break; }
+    case "st-hldel": { const x = ST.hlList()[+d.i]; if (!x) break; x.ks.forEach(k => delete EB.ann.hl[k]); ANN.save(); renderReader(); break; }
     case "st-jump": ST.jump(+d.p); break;
     case "st-quiz": {
       const id = EB.book && EB.book.id;
