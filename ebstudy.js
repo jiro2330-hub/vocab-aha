@@ -286,21 +286,7 @@ const ST = {
   /* ---------- 책 속 문장 빈칸 퀴즈 ---------- */
   formIn(ctx, w) { let r = null; String(ctx).replace(TOK_RE, (m, off) => { if (!r && lemma(m) === w) r = { form: m, at: off }; return m; }); return r; },
   ctxPool(book) { return Object.values(wb).filter(x => x.ctx && (!book || x.book === book)).map(x => ({ x, f: this.formIn(x.ctx, x.w) })).filter(o => o.f); },
-  ctxQs(book) {
-    const pool = shuffle(this.ctxPool(book)).slice(0, 10);
-    const posOf = w => { const e = MAP.get(w), s = e && senses(e); return s ? (s.find(z => z.main) || s[0]).pos : ""; };
-    const wbWords = Object.keys(wb);
-    return pool.map(({ x, f }) => {
-      const e = MAP.get(x.w) || { w: x.w, ipa: "" }, pos = posOf(x.w), r = e.rank || 3000;
-      let cand = shuffle(wbWords.filter(w => w !== x.w && MAP.get(w) && posOf(w) === pos));
-      if (cand.length < 3) cand = cand.concat(shuffle(ENTRIES.filter(z => z.w !== x.w && hasKo(z) && z.rank && Math.abs(z.rank - r) < 1500 && z.w.length > 2 && (!pos || posOf(z.w) === pos)).slice(0, 400).map(z => z.w)));
-      const wrongs = [...new Set(cand)].filter(w => w !== x.w).slice(0, 3);
-      const choices = shuffle([x.w, ...wrongs]);
-      return { type: "ctx", e, choices, ans: choices.indexOf(x.w), sent: x.ctx, form: f.form, at: f.at, bt: x.bt || "" };
-    });
-  },
-  blankHtml(q) { return esc(q.sent.slice(0, q.at)) + `<span class="qz-blank">${"_".repeat(Math.max(5, q.form.length))}</span>` + esc(q.sent.slice(q.at + q.form.length)); },
-  startQuiz(book) { QZ.src = "ctx"; QZ.book = book || null; this.closeModal(); setTab("quiz"); }
+  startQuiz(book) { this.closeModal(); setTab("quiz"); Home.quiz.start("book", book || null); }
 };
 
 /* =====================================================================

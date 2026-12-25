@@ -105,6 +105,19 @@ const Home = (function () {
     srs[w] = { b, d: addDays(now, days), n: (cur.n || 0) + 1, t: now }; srsSave();
   }
 
+  /* ---------- 틀린 단어 모음(연습 탭) ----------
+     M[w] = { t: 마지막으로 틀린 때, c: 그 뒤 맞힌 날 수, d: 마지막으로 맞힌 날, q: 퀴즈에서 복습을 당긴 날 }
+     서로 다른 날 두 번 맞히면 빠짐 */
+  const MK = "vocab.miss.v1";
+  let M = local.get(MK, null);
+  if (!M) {   // 처음 한 번: 홈에서 틀렸던 최근 기록으로 채움
+    M = {};
+    Object.keys(H.hist).sort().slice(-30).forEach(k => (H.hist[k].wrong || []).forEach(w => { const t = new Date(k + "T12:00:00").getTime(); if (!srs[w] || srs[w].b < 3) M[w] = { t, c: 0 }; }));
+    local.set(MK, M);
+  }
+  const missAdd = w => { M[w] = { ...(M[w] || {}), t: Date.now(), c: 0, d: "" }; local.set(MK, M); };
+  const missHit = w => { const m = M[w]; if (!m || m.d === today() || dayKey(m.t) === today()) return; m.c = (m.c || 0) + 1; m.d = today(); if (m.c >= 2) delete M[w]; local.set(MK, M); };
+
   /* ---------- 문제 만들기 ---------- */
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const koToks = q => new Set((q.replace(/\([^)]*\)/g, " ").match(/[가-힣]{2,}/g) || []).map(t => t.slice(0, 2)));
@@ -122,21 +135,25 @@ const Home = (function () {
   const famOf = p => FAM[posKey(p)] || "F";
   const core = q => q.replace(/\([^)]*\)/g, "").split(/[,;]/)[0].trim();
   const formOf = q => { const c = core(q); return /다$/.test(c) ? "다" : /^~|~$/.test(c) ? "~" : "x"; };   // '~하다'형·'~에서'형·그 밖
+  // 보기로 내지 않는 뜻: 몸의 배설·성·종교·죽음·욕 등(찾기와 문제에는 그대로 나옴). 넉넉히 걸러도 보기는 모자라지 않음
+  const NO_OPT = /⚠️|알아듣기만|똥|대변(?!인)|소변|오줌|배설|설사|방귀|구토|토하|콧물|가래|뱉|항문|엉덩이|가슴골|유방|생식|정자|정액|난자|자궁|골반|월경|생리(?!학|적)|임신|유산|피임|성병|성적(?!,)|성행|섹시|나체|벌거|알몸|근친|처녀|순결|동성애|이성애|간통|불륜|그리스도|기독|예수|구세주|메시아|하느님|하나님|성모|수녀|교황|주교|목사|성직|종교|이슬람|무슬림|힌두|불교|유대교|유대인|천주|가톨릭|사탄|악마|귀신|지옥|시체|시신|송장|(?:^|[\s,(])암(?:$|[\s,)])|종양|에이즈|매독|학대|참수|처형|살인|테러|나치|노예|바보|멍청|빌어먹|젠장|창자|고름|부검|마리화나|코카인|헤로인|환각/;
+  const fieldOf = x => { const e = MAP.get(x); return (e && e.lite && e.lite.f) || 0; };
   let POOL = null;   // 홈 문제에 쓸 수 있는 단어(토목·민감어 거른 홈 조각 단어) — lite에 조각 번호가 있는 것
-  function candidates(w) {
-    if (!POOL) POOL = ENTRIES.filter(e => e.lite && e.lite.h).map(e => e.w);
+  // like = 뜻 고르기용: 의미 갈래(음식·사람·움직임 …)가 같은 단어를 먼저. 빈칸 문제는 같은 갈래가 정답이 될 수 있어 쓰지 않음
+  function candidates(w, like) {
+    if (!POOL) POOL = ENTRIES.filter(e => e.lite && e.lite.h).map(e => e.w).filter(x => !NO_OPT.test(qOf(x)));
     const dq = qOf(w), dp = posOf(w), e = MAP.get(w), r = (e && e.rank) || 5000, pk = posKey(dp), fam = famOf(dp), form = formOf(dq);
     const d = hd(w) || {};
-    const syn = new Set((d.syn || []).map(s => s.toLowerCase()));
+    const syn = new Set([...(d.syn || []), ...(d.sy || [])].map(s => s.toLowerCase())), fld = like ? fieldOf(w) : 0;
     const mine = koToks(dq);
     const ok = x => {
       if (x === w || syn.has(x)) return false;
       const q = qOf(x); if (!q || q === dq) return false;
-      const o = VOCAB.home[x]; if (o && (o.syn || []).includes(w)) return false;
+      const o = VOCAB.home[x]; if (o && ((o.syn || []).includes(w) || (o.sy || []).includes(w))) return false;
       for (const t of koToks(q)) if (mine.has(t)) return false;   // 뜻이 겹치는 보기 제외
       return true;
     };
-    const near = list => list.map(x => ({ x, dr: Math.abs(((MAP.get(x) || {}).rank || 5000) - r) })).sort((a, b) => a.dr - b.dr).slice(0, 40).map(o => o.x);
+    const near = list => list.map(x => ({ x, dr: Math.abs(Math.log(((MAP.get(x) || {}).rank || 5000) / r)) + (fld && fieldOf(x) !== fld ? 1.1 : 0) })).sort((a, b) => a.dr - b.dr).slice(0, 40).map(o => o.x);
     // 1순위: 같은 품사 + 같은 뜻 모양  2순위: 같은 품사 묶음 + 같은 뜻 모양  3순위: 같은 품사 묶음
     const tiers = [
       x => posKey(posOf(x)) === pk && formOf(qOf(x)) === form,
@@ -148,6 +165,16 @@ const Home = (function () {
       out = out.concat(near(POOL.filter(x => !out.includes(x) && t(x) && ok(x))));
     }
     return out.slice(0, 40);
+  }
+  // 뜻 고르기 보기 3개: 보기끼리도 뜻이 겹치지 않게
+  function pick3(w) {
+    const out = [], seen = new Set();
+    for (const x of shuffle(candidates(w, true).slice(0, 16)).concat(candidates(w).slice(16))) {
+      const q = qOf(x), t = [q, ...koToks(q)];
+      if (t.some(k => seen.has(k))) continue;
+      t.forEach(k => seen.add(k)); out.push(x); if (out.length === 3) break;
+    }
+    return out;
   }
   // 빈칸 오답 거르기: ① 빈칸 바로 뒤가 전치사면 그 전치사와 자주 붙는 단어는 '넣어도 말이 되는 오답'이라 뺌 (afraid of / proud of)
   //                ② 빈칸 앞이 a / an 이면 첫소리가 같은 단어만 (안 그러면 an ___ 에서 모음 단어 하나만 남아 정답이 드러남)
@@ -179,7 +206,7 @@ const Home = (function () {
   }
   function makeQ(w, retry) {
     const d = hd(w), type = retry ? "mean" : pickType(w);
-    const pool = shuffle(candidates(w).slice(0, 12)).slice(0, 3);
+    const pool = pick3(w);
     const q = { w, type, retry: !!retry };
     if (type === "cloze") {
       const ex = d.ex[0];
@@ -459,8 +486,8 @@ const Home = (function () {
     if (q.retry) { s.retryDone[q.w] = 1; }
     else {
       s.done[q.w] = { ok: kind === "ok", t: q.type };
-      if (kind !== "ok") { rate(q.w, 0); if (!s.retry.includes(q.w)) s.retry.push(q.w); }
-      else if (q.type === "type") rate(q.w, 2);       // 직접 쓴 건 찍을 수 없으니 확실해요로 봄
+      if (kind !== "ok") { rate(q.w, 0); missAdd(q.w); if (!s.retry.includes(q.w)) s.retry.push(q.w); }
+      else if (q.type === "type") { rate(q.w, 2); missHit(q.w); }       // 직접 쓴 건 찍을 수 없으니 확실해요로 봄
       else { V.prev = srs[q.w] ? { ...srs[q.w] } : null; rate(q.w, 1); }   // 일단 '찍었어요'로 저장 → 확실했어요를 누르면 고쳐 씀(중간에 꺼도 기록 유지)
       H.log.push([today(), box(q.w), q.type, kind === "ok" ? 1 : 0, s.kinds[q.w]]);
       if (H.log.length > 3000) H.log = H.log.slice(-3000);
@@ -491,7 +518,7 @@ const Home = (function () {
     if (V.moving) return;
     if (!q.retry && V.result === "ok" && q.type !== "type" && v === 2) {
       if (V.prev) srs[q.w] = V.prev; else delete srs[q.w];
-      rate(q.w, 2);
+      rate(q.w, 2); missHit(q.w);
       // 원이 한 칸 차는 것을 보여 주고 다음으로
       const r = $(".hq-res .ring"), b = Math.min(4, box(q.w));
       if (r) { r.querySelectorAll("path").forEach((p, i) => p.classList.toggle("on", i < b)); r.classList.toggle("q4", b >= 4); r.classList.add("bump"); V.moving = true; setTimeout(() => { V.moving = false; if (V.q === q && V.mode === "q") nextQ(); }, 620); return; }
@@ -700,6 +727,178 @@ const Home = (function () {
     return { render, start, click, saved };
   })();
 
+  /* ===================== 연습 탭 퀴즈 =====================
+     홈 = 앱이 정한 오늘 공부, 퀴즈 = 내가 고른 단어를 더 연습하는 곳 (2026-12-25 사용자 결정)
+     - 맞혀도 복습 칸·날짜는 그대로. 배우던 단어를 틀리면 칸 절반 + 내일 홈에 다시(하루 한 번), 처음 보는 단어는 단어장에 담음
+     - '틀린 것만 다시'는 기록하지 않음 */
+  const Quiz = (function () {
+    const N = 10, Z = { mode: "pick", src: "", arg: null, qs: [], i: 0, res: null, picked: null, out: [], again: false, away: false, hint: false };
+    const el = () => $("#view-quiz");
+    const lvT = () => (LEVELS.find(x => x.k === H.level) || LEVELS[1]).t;
+    const missWords = () => Object.keys(M).filter(w => MAP.get(w) && qOf(w)).sort((a, b) => (M[a].d === today()) - (M[b].d === today()) || M[b].t - M[a].t);
+    const bookPool = id => { const all = ST.ctxPool(id || undefined); return id ? all : all.filter(o => o.x.bt || o.x.book); };
+    const wbWords = () => Object.keys(wb).filter(w => MAP.get(w) && qOf(w));
+    const hard = "hard";
+    // 고른 수준의 단어: 이미 만난 단어 절반쯤, 나머지는 그 수준에서 많이 쓰는 단어
+    function levelWords(k) {
+      const L = LEVELS.find(x => x.k === k);
+      const all = ENTRIES.filter(e => e.lite && e.lite.h && !BASIC.has(e.w) && !NO_OPT.test(qOf(e.w)) && (k === hard ? lvOf(e) >= 4 : L.cat ? catsOf(e).includes(L.cat) : lvOf(e) === L.lv));
+      const met = shuffle(all.filter(e => srs[e.w])).slice(0, N / 2);
+      const rest = shuffle(all.filter(e => !srs[e.w] && !knownW(e.w)).sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9)).slice(0, 400));
+      return shuffle([...met, ...rest.slice(0, N - met.length)].map(e => e.w));
+    }
+
+    /* 첫 화면 */
+    function pickHtml() {
+      const nm = missWords().length, nb = bookPool().length, nw = wbWords().length;
+      const rows = [];
+      if (nm) rows.push(["miss", "틀린 단어", `최근에 틀린 단어 ${nm}개`]);
+      if (nb) rows.push(["book", "책에서 담은 단어", `책 속 문장 빈칸 · ${nb}개`]);
+      rows.push(["lv", "내 수준 단어", `${lvT()} · ${N}문제`]);
+      const line = (s, v, t, m) => `<button data-q="go" data-s="${s}" data-v="${v || ""}"><span><b>${t}</b>${m ? ` <small>${m}</small>` : ""}</span>${ic("next")}</button>`;
+      return `<h2 class="pq-h">무엇을 연습할까요?</h2>
+        ${rows.map(([s, t, m], i) => `<button class="pq-row ${i ? "" : "main"}" data-q="go" data-s="${s}"><span><b>${t}</b><small>${m}</small></span>${ic("next")}</button>`).join("")}
+        ${!nm || !nb ? `<p class="hd-note">${!nm && !nb ? "틀린 단어와 책에서 담은 단어가 생기면" : !nm ? "틀린 단어가 생기면" : "E북에서 단어를 담으면"} 여기에 나와요.</p>` : ""}
+        <details class="pq-more" ${Z.more ? "open" : ""}><summary data-q="more">더 고르기${ic("down")}</summary><div class="pq-list">
+          ${nw ? line("wb", "", "단어장", nw + "개") : ""}
+          ${LEVELS.filter(x => x.k !== H.level).map(x => line("lv", x.k, x.t)).join("")}
+          ${line("lv", hard, "어려운 단어", "4~5단계")}
+          ${line("gap", "", "기본 단어 빈칸", "in, because, my …")}
+        </div></details>`;
+    }
+
+    /* 문제 만들기 */
+    function meanQ(w) {
+      const ws = shuffle([w, ...pick3(w)]);
+      return { w, type: "mean", ws, choices: ws.map(qOf), ans: ws.indexOf(w) };
+    }
+    function clozeQ(w) {
+      const ex = hd(w).ex[0], re = new RegExp("(^|[^A-Za-z])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z])", "i"), sent = ex[0].replace(re, "$1_____");
+      const ch = shuffle([w, ...clozePool(w, sent, pick3(w))]);
+      return { w, type: "cloze", ex, sent, ko: ex[1], choices: ch, ans: ch.indexOf(w) };
+    }
+    function bookQ({ x, f }) {
+      const sent = x.ctx.slice(0, f.at) + "_____" + x.ctx.slice(f.at + f.form.length), w = x.w;
+      const ch = shuffle([w, ...clozePool(w, sent, pick3(w))]);
+      return { w, type: "cloze", book: 1, sent, form: f.form, ex: [x.ctx, ""], bt: x.bt || "", choices: ch, ans: ch.indexOf(w) };
+    }
+    async function build(src, arg) {
+      if (src === "gap") {
+        const es = shuffle(ENTRIES.filter(e => BASIC.has(e.w) && gapSet(e.w) && e.lite)).slice(0, N + 4);
+        await new Promise(r => { if (!needDetail(es, r)) r(); });
+        return es.map(gapQ).filter(Boolean).slice(0, N).map(g => ({ w: g.e.w, type: "cloze", gap: 1, sent: g.sent, ko: g.ex[1], ex: g.ex, choices: g.choices, ans: g.ans }));
+      }
+      if (src === "book") {
+        const ps = shuffle(bookPool(arg)).slice(0, N);
+        await needHome(ps.map(p => p.x.w));
+        return ps.map(bookQ);
+      }
+      const ws = src === "miss" ? shuffle(missWords().slice(0, N)) : src === "wb" ? shuffle(wbWords()).slice(0, N) : levelWords(arg || H.level);
+      await needHome(ws);
+      return ws.map(w => (src === "miss" || src === "wb") && hd(w) && hd(w).cz && Math.random() < .4 ? clozeQ(w) : meanQ(w));
+    }
+    let seq = 0;
+    function start(src, arg) {
+      const my = ++seq;
+      Object.assign(Z, { mode: "load", src, arg: arg || null, again: false, away: false }); draw();
+      build(src, arg).then(qs => { if (my !== seq || Z.mode !== "load") return; run(qs.filter(q => q.choices.length === 4 && q.choices.every(Boolean)), false); })
+        .catch(() => { if (my === seq) { Z.mode = "pick"; draw(); toast("문제를 만들지 못했어요. 인터넷 연결을 확인해 주세요"); } });
+    }
+    function run(qs, again) {
+      if (!qs.length) { Z.mode = "pick"; draw(); toast("낼 수 있는 문제가 아직 없어요"); return; }
+      Object.assign(Z, { mode: "q", qs, i: 0, res: null, picked: null, hint: false, again }); if (!again) Z.out = [];
+      window.scrollTo(0, 0); draw();
+    }
+    // 틀린 문제를 다시: 보기 순서만 섞음
+    const reshuffle = q => { const o = shuffle(q.choices.map((c, i) => i)); return { ...q, choices: o.map(i => q.choices[i]), ws: q.ws && o.map(i => q.ws[i]), ans: o.indexOf(q.ans) }; };
+
+    function answer(kind, picked) {
+      if (Z.mode !== "q" || Z.res) return;
+      const q = Z.qs[Z.i], w = q.w;
+      Z.res = kind; Z.picked = picked;
+      if (Z.again) { if (kind === "ok") Z.out.filter(o => o.q.w === w).forEach(o => o.re = 1); }
+      else {
+        const o = { q, ok: kind === "ok", to: "" };
+        if (!q.gap) {
+          if (o.ok) missHit(w);
+          else {
+            const m = M[w], done = m && m.q === today();
+            missAdd(w);
+            if (srs[w]) { if (!done) { rate(w, 0); M[w].q = today(); local.set(MK, M); } o.to = chunkOf(w) ? "home" : ""; }
+            else if (!wb[w]) { addWord(w, ""); o.to = "wb"; }
+          }
+        }
+        Z.out.push(o);
+      }
+      window.scrollTo(0, 0); draw();
+    }
+    function next() {
+      if (Z.mode !== "q" || !Z.res) return;
+      Z.i++; Z.res = null; Z.picked = null; Z.hint = false;
+      if (Z.i >= Z.qs.length) Z.mode = "done";
+      window.scrollTo(0, 0); draw();
+    }
+
+    /* 화면 */
+    const data = q => { const d = hd(q.w) || {}; return { ...d, q: qOf(q.w) || "", pos: posOf(q.w) || "", ex: q.type === "cloze" ? [q.ex] : d.ex || [] }; };
+    const bar = right => qTop(Math.round((Z.i + (Z.res ? 1 : 0)) / Z.qs.length * 100), right, "x").replace("data-h", "data-q");
+    function qHtml() {
+      const q = Z.qs[Z.i], top = bar(`${Z.again ? "한 번 더 " : ""}${Z.i + 1} / ${Z.qs.length}`);
+      if (!Z.res) return `<div class="hq pq">${top}
+        ${q.type === "mean" ? `<div class="hq-lab">뜻 고르기</div>${promptHtml(q, data(q))}`
+          : `<div class="hq-lab">${q.book ? "책 속 문장" : "빈칸 채우기"}${q.form && q.form.toLowerCase() !== q.w ? " · 기본형으로 골라요" : ""}</div>
+            <div class="hq-prompt"><div class="hq-sent" lang="en">${esc(q.sent)}</div>${q.ko ? `<div class="hq-sent-ko">${esc(q.ko)}</div>` : Z.hint ? `<div class="hq-sent-ko">${esc(qOf(q.w))}</div>` : `<button class="pq-hint" data-q="hint">뜻 보기</button>`}</div>`}
+        ${choicesHtml(q, "pick").replace(/data-h=/g, "data-q=").replace("hd-choices\"", `hd-choices"${q.type === "mean" ? "" : ' lang="en"'}`)}
+        <div class="hq-two"><button class="hq-idk" data-q="idk">몰라요</button></div></div>`;
+      const d = data(q), ok = Z.res === "ok", pick = Z.picked;
+      const v = ok ? `<div class="hq-verdict ok">${ic("check")}맞았어요</div>` : Z.res === "idk" ? `<div class="hq-verdict idk">괜찮아요. 지금 알면 돼요</div>` : `<div class="hq-verdict no">아쉬워요</div>`;
+      const mine = Z.res === "no" ? `<div class="hq-yours">내가 고른 답: ${esc(q.choices[pick])}${q.ws ? ` (${esc(q.ws[pick])})` : qOf(q.choices[pick]) && !q.gap ? ` (${esc(qOf(q.choices[pick]))})` : ""}</div>` : "";
+      const ex = d.ex[0], story = q.gap || !d.aha
+        ? (ex ? `<section class="hd-card hq-story" data-ctx=""><div class="hq-ex" style="border:0;margin:0;padding:0" lang="en">${rich(ex[0], q.w)}${ex[1] ? `<small lang="ko">${esc(ex[1])}</small>` : ""}</div></section>` : "")
+        : storyHtml(d, q.w).replace('<small lang="ko"></small>', "").replace('data-h="detail"', 'data-q="detail" data-w="' + esc(q.w) + '"');
+      return `<div class="hq pq">${top}<div class="hq-res" role="status">${v}<div class="w" lang="en">${esc(q.w)}</div><div class="m"><span>${esc(d.q)}</span>${sayBtn(q.w)}</div>${mine}</div>
+        ${story}${q.bt ? `<p class="pq-book">${esc(q.bt)}</p>` : ""}</div>` + foot(`<button data-q="next">다음</button>`);
+    }
+    function doneHtml() {
+      const n = Z.out.length, ok = Z.out.filter(o => o.ok).length, miss = Z.out.filter(o => !o.ok), bad = miss.filter(o => !o.re);
+      const uh = miss.filter(o => o.to === "home").length, uw = miss.filter(o => o.to === "wb").length;
+      const note = [uh ? `배우던 단어 ${uh}개는 내일 홈에 다시 나와요.` : "", uw ? `처음 보는 단어 ${uw}개는 단어장에 담았어요.` : ""].filter(Boolean).join("<br>");
+      return `<div class="hd hd-done pq"><h2>${n}개 중 ${ok}개<br>맞혔어요</h2>
+        ${bad.length ? `<p class="hd-stat">다시 볼 단어 ${bad.length}개</p><div class="pq-list">${bad.map(o => `<button data-q="detail" data-w="${esc(o.q.w)}"><span><b lang="en">${esc(o.q.w)}</b><span class="m">${esc(qOf(o.q.w))}</span></span>${ic("next")}</button>`).join("")}</div>` : `<p class="hd-stat">${miss.length ? "틀린 단어도 다시 풀어 모두 맞혔어요." : "모두 알고 있어요."}</p>`}${note ? `<p class="hd-note">${note}</p>` : ""}</div>`
+        + foot(`<button class="g" data-q="end">끝내기</button>${bad.length ? `<button class="wide" data-q="again">틀린 것만 다시</button>` : `<button class="wide" data-q="new">${Z.src === "lv" || Z.src === "gap" ? N + "개 더" : "한 번 더"}</button>`}`);
+    }
+    function draw() {
+      const box = el(); if (!box) return;
+      document.body.classList.toggle("hq-on", S.tab === "quiz" && (Z.mode === "q" || Z.mode === "done"));
+      if (!VOCAB.lite) { box.innerHTML = `<div class="panel empty">단어 불러오는 중…</div>`; setTimeout(() => { if (S.tab === "quiz" && VOCAB.lite) draw(); else if (S.tab === "quiz") setTimeout(draw, 700); }, 500); return; }
+      box.innerHTML = Z.mode === "load" ? `<div class="panel empty">문제 준비 중…</div>` : Z.mode === "q" ? qHtml() : Z.mode === "done" ? doneHtml() : pickHtml();
+    }
+    function open() {          // 탭을 눌러 들어옴. '자세히 보기'로 나갔다 돌아온 때만 풀던 자리로
+      if (Z.away && (Z.mode === "q" || Z.mode === "done")) Z.away = false; else { Z.mode = "pick"; Z.away = false; seq++; }
+      draw();
+    }
+    function back() { if (Z.mode === "pick") return false; Z.mode = "pick"; seq++; draw(); window.scrollTo(0, 0); return true; }
+    function key(ev) {
+      if (Z.mode === "q" && !Z.res && /^[1-4]$/.test(ev.key)) { const i = +ev.key - 1; answer(i === Z.qs[Z.i].ans ? "ok" : "no", i); }
+      else if (Z.mode === "q" && Z.res && ev.key === "Enter" && !(ev.target.closest && ev.target.closest("button"))) next();
+    }
+    document.addEventListener("click", ev => {
+      const b = ev.target.closest("[data-q]"); if (!b || !b.closest("#view-quiz")) return;
+      const a = b.dataset.q;
+      if (a === "go") start(b.dataset.s, b.dataset.v);
+      else if (a === "more") setTimeout(() => { const d = $(".pq-more"); Z.more = !!(d && d.open); }, 0);
+      else if (a === "pick") { const i = +b.dataset.i; answer(i === Z.qs[Z.i].ans ? "ok" : "no", i); }
+      else if (a === "idk") answer("idk", null);
+      else if (a === "hint") { Z.hint = true; draw(); }
+      else if (a === "next") next();
+      else if (a === "x" || a === "end") back();
+      else if (a === "again") run(shuffle(Z.out.filter(o => !o.ok && !o.re).map(o => reshuffle(o.q))), true);
+      else if (a === "new") start(Z.src, Z.arg);
+      else if (a === "detail") { Z.away = true; document.body.classList.remove("hq-on"); openFromQ("quiz", b.dataset.w); }
+    }, true);
+    return { open, start, back, key, state: () => Z, miss: () => M };
+  })();
+
   /* ---------- 이벤트 ---------- */
   document.addEventListener("click", ev => {
     const el = ev.target.closest("[data-h]");
@@ -719,7 +918,7 @@ const Home = (function () {
     else if (a === "next") nextQ();
     else if (a === "quit") { V.mode = "home"; render(); }
     else if (a === "home" || a === "summary") { V.planOpen = false; V.mode = a === "summary" ? "done" : "home"; render(); }
-    else if (a === "detail") { const w = V.q.w; document.body.classList.remove("hq-on"); setTab("study"); select(w); }
+    else if (a === "detail") { const w = V.q.w; document.body.classList.remove("hq-on"); openFromQ("home", w); }
     else if (a === "eb") { EB.from = "home"; setTab("ebook"); openBookById(v); }
     else if (a === "hl") HL.go(v, +el.dataset.i, "home");
     else if (a === "lv") { H.level = v; save(); render(); }
@@ -749,8 +948,6 @@ const Home = (function () {
   function back() { if (V.mode === "tut") { V.mode = "home"; if (!H.tut) { H.tut = "skip"; save(); } render(); return true; }
     if (V.mode === "q" || V.mode === "done") { V.mode = "home"; render(); window.scrollTo(0, 0); return true; } return false; }
 
-  // 연습 탭 퀴즈도 같은 오답 규칙을 씀
-  const distract = (w, n) => { const r = qOf(w); return shuffle(candidates(w).slice(0, 12)).map(qOf).filter(q => q && q !== r).slice(0, n); };
 
-  return { render, renderSet, saved: () => Tut.saved(), books() { const e = $("#hbOne"); if (e && V.mode === "home") e.outerHTML = bookSec(); }, basic: w => BASIC.has(w), fresh() { V.hl = undefined; }, prepare, back, tutorial: () => Tut.start(true), distract, qOf, state: () => H, dayKey, today };
+  return { render, renderSet, saved: () => Tut.saved(), books() { const e = $("#hbOne"); if (e && V.mode === "home") e.outerHTML = bookSec(); }, basic: w => BASIC.has(w), fresh() { V.hl = undefined; }, prepare, back, tutorial: () => Tut.start(true), quiz: Quiz, rate, qOf, state: () => H, dayKey, today };
 })();

@@ -295,18 +295,6 @@ ol.ex .ko-tr{grid-column:2/3;color:var(--sub);font-size:.6875rem;transition:filt
 .fc-nav{display:flex;justify-content:center;gap:10px;margin-top:16px}
 .kbd{font-size:.65625rem;color:var(--sub);text-align:center;margin-top:10px}
 
-/* ───── 퀴즈 ───── */
-.qz{max-width:720px;margin:0 auto;padding:30px}
-.qz-word{display:flex;align-items:center;justify-content:center;gap:12px}
-.qz-choices{display:grid;gap:10px;margin-top:22px}
-.qz-choices button{text-align:left;border:2px solid var(--line);background:var(--card);border-radius:14px;padding:14px 16px;font-size:.75rem;cursor:pointer;font-weight:500}
-.qz-choices button:hover:not(:disabled){border-color:var(--accent);background:var(--accent-soft)}
-.qz-choices button.right{border-color:var(--good);background:var(--good-soft);color:var(--good);font-weight:700}
-.qz-choices button.wrong{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
-.qz-choices button:disabled{cursor:default}
-.qz-feedback{margin-top:18px;padding:14px 16px;border-radius:14px;background:var(--mute);border:1px solid var(--mark)}
-.qz-feedback .en{font-size:.8125rem}
-.qz-feedback .ko-tr{color:var(--sub);font-size:.6875rem}
 .score{font-size:3rem;text-align:center;color:var(--accent)}
 
 /* ───── 단어장 ───── */
@@ -351,7 +339,6 @@ ol.ex .ko-tr{grid-column:2/3;color:var(--sub);font-size:.6875rem;transition:filt
   .aha-card{padding:14px}
   .fc-word{font-size:2.25rem}
   .fc-card{padding:28px 18px;min-height:300px}
-  .qz{padding:20px 16px}
   .wb-row{grid-template-columns:1fr;gap:8px;padding:14px}
   .wb-act{flex-wrap:wrap}
   #toast{bottom:calc(var(--nav-h) + 14px)}
@@ -528,11 +515,7 @@ body.dragover .drop-hint{border-color:var(--accent);background:var(--accent-soft
 .pop-parts span{border:1px solid var(--line);border-radius:8px;padding:1px 7px;background:var(--card)}
 .pop-sub{display:flex;justify-content:center;margin-top:8px}
 .pop-sub .btn{font-weight:500;font-size:.65625rem}
-.qz-sent{font-family:"Literata",Georgia,serif;font-size:.875rem;line-height:1.8;text-align:center;margin:10px 4px 14px}
-.qz-blank{display:inline-block;color:var(--accent);font-weight:700;letter-spacing:1px}
-.qz-hint{display:none}
-.peek .qz-hint{display:inline;color:var(--accent);margin-left:4px}
-@media (max-width:820px){
+.peek @media (max-width:820px){
   .st-bar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
   .st-bar .btn,.st-bar select{flex:none}
   .st-words{grid-template-columns:1fr}
@@ -682,7 +665,24 @@ input[type=range]{accent-color:var(--accent)}
 .hd-streak{font-size:.75rem;font-weight:600;color:var(--sub)}
 body:not([data-tab=home]) .hd-streak{display:none}
 /* ═════ 문제 ═════ */
-body.hq-on header,body.hq-on .bottom-nav{display:none}
+body.hq-on header,body.hq-on .bottom-nav,body.hq-on[data-tab] .prac-switch{display:none}
+.d-bar .back.keep{display:inline-flex!important}
+/* 퀴즈(연습 탭) */
+#view-quiz>*{max-width:560px;margin-left:auto;margin-right:auto}
+.pq-h{font-size:1.25rem;font-weight:700;letter-spacing:-.03em;margin:20px 2px 14px}
+.pq-row{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;border:0;border-radius:var(--R);background:var(--card);color:inherit;font:inherit;text-align:left;padding:14px 18px 14px 20px;margin:0 0 10px;cursor:pointer}
+.pq-row>span{flex:1;min-width:0}.pq-row b{display:block;font-size:.9375rem;font-weight:600}.pq-row small{display:block;color:var(--sub);font-size:.71875rem;margin-top:2px}
+.pq-row .svgi{color:var(--sub);width:20px;flex:none}
+.pq-row.main{background:var(--accent);color:var(--on)}.pq-row.main small,.pq-row.main .svgi{color:inherit;opacity:.85}
+.pq-more{margin-top:14px}.pq-more summary{cursor:pointer;color:var(--sub);font-weight:600;min-height:44px;display:flex;align-items:center;gap:4px;padding:0 4px;list-style:none}
+.pq-more summary::-webkit-details-marker{display:none}.pq-more[open] summary .svgi{transform:rotate(180deg)}
+.pq-list{background:var(--card);border-radius:var(--R);padding:4px 20px;margin:0}
+.pq-list button{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;padding:8px 0;cursor:pointer}
+.pq-list button:last-child{border-bottom:0}.pq-list button>span{flex:1;min-width:0}.pq-list b{font-weight:600}.pq-list small{color:var(--sub);font-size:.71875rem}.pq-list .svgi{color:var(--sub);width:18px;flex:none}
+.pq-list .m{display:block;color:var(--sub);font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pq .hq-res .w{margin-top:10px}.pq .hq-prompt{margin:30px 0 32px}.pq .hq-res{padding-top:8px}
+.pq-hint{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;font-size:.75rem;min-height:44px;padding:0 12px;cursor:pointer}
+.pq-book{margin:14px 2px 0;color:var(--sub);font-size:.71875rem;text-align:center}
 body.hq-on main{padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:calc(110px + var(--sab))}
 .hq-top{display:flex;align-items:center;gap:12px;min-height:44px}
 .hq-top>small{color:var(--sub);font-weight:600;font-size:.6875rem;white-space:nowrap}
@@ -808,7 +808,8 @@ ol.ex li.playing{background:var(--accent-soft);border-radius:12px;padding-left:1
 .pop-body{font-size:.75rem}.pop-senses .pos{border:0;padding:0}.pop-actions .btn{min-height:52px;font-size:.75rem}
 .pop-ex,.pop-aha,.pop-feel{background:var(--mute);border-radius:12px;padding:10px 12px;font-size:.6875rem}.pop-ctx{font-size:.6875rem;border-top-style:solid}
 /* ═════ 연습 ═════ */
-.prac-switch{display:none;gap:4px;margin:0 0 12px;background:var(--mute);border-radius:var(--r);padding:4px;max-width:420px}
+.prac-switch{display:none;gap:4px;margin:0 0 12px;background:var(--mute);border-radius:var(--r);padding:4px;max-width:560px}
+body[data-tab=quiz] .prac-switch{margin-left:auto;margin-right:auto}
 body[data-tab=quiz] .prac-switch,body[data-tab=flash] .prac-switch{display:flex}
 .prac-switch button{flex:1;border:0;background:none;border-radius:11px;min-height:44px;font:inherit;font-weight:600;color:var(--sub);cursor:pointer}
 .prac-switch button.on{background:var(--card);color:var(--ink)}
@@ -816,9 +817,6 @@ body[data-tab=quiz] .prac-switch,body[data-tab=flash] .prac-switch{display:flex}
 .progress{height:6px;background:var(--mute2)}
 .fc-word{font-weight:700;letter-spacing:-.04em;overflow-wrap:anywhere}
 .fc-back{border-top:1px solid var(--line)}
-.qz-choices button{border-width:1.5px;border-radius:var(--r);min-height:60px;font-size:.875rem}
-.qz-choices button.right{background:var(--good-soft);color:var(--good);font-weight:600}.qz-choices button.wrong{background:var(--bad-soft);color:var(--bad)}
-.qz-feedback{background:none;border:0;padding:0;border-top:1px solid var(--line);border-radius:0;padding-top:16px}
 .fc-rate .btn{flex:1;min-width:0;min-height:60px}.fc-rate .btn.r2{background:var(--accent)!important;color:var(--on)}.fc-rate .r2 small{color:inherit;opacity:.85}
 .fc-nav .btn{flex:1;max-width:220px;min-height:52px}
 .score{font-weight:700;color:var(--ink);letter-spacing:-.04em}

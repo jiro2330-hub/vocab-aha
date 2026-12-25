@@ -122,7 +122,7 @@ async function loadEn(e) { const f = enChunk(e); if (f) { try { await loadScript
 // 첫 화면은 가벼운 색인(lite.js, 약 0.8MB)만 받고, 상세판 묶음(약 37MB)은 필요한 단어의 묶음만 받음 (2026-12-19)
 function applyLite() {
   const L = VOCAB.lite || {};
-  for (const w in L) { const e = ensureEntry(w); const x = L[w]; e.lite = { ko: x[0], pos: x[1], p: x[2], emo: x[3] || "", n: x[4], h: x[5] || 0 }; if (!e.detail) e._s = null; }
+  for (const w in L) { const e = ensureEntry(w); const x = L[w]; e.lite = { ko: x[0], pos: x[1], p: x[2], emo: x[3] || "", n: x[4], h: x[5] || 0, f: x[6] || 0 }; if (!e.detail) e._s = null; }
 }
 const detailFile = p => "data/detail-p" + String(p).padStart(2, "0") + ".js";
 function needDetail(list, again) {
@@ -514,6 +514,10 @@ function select(w, open = true) {
   renderDetail();
   if (isMobile() && open) { document.body.classList.add("m-detail"); window.scrollTo(0, 0); }
 }
+/* 홈·퀴즈 문제의 '자세히 보기'로 연 단어 화면은 뒤로 가면 풀던 문제로 돌아감 */
+let DET_FROM = "";
+function openFromQ(tab, w) { setTab("study"); DET_FROM = tab; select(w); }
+function detailBack() { if (!DET_FROM) { closeDetail(); return; } const t = DET_FROM; DET_FROM = ""; TAB_HIST.pop(); setTab(t, true); }
 function closeDetail() { document.body.classList.remove("m-detail"); TTS.stop(); }
 
 function sceneHtml(scene) {
@@ -528,7 +532,7 @@ function heroHtml(e) {
   const f = freqInfo(e), b = boxOf(e.w);
   const meta = [`난이도 ${lvOf(e)}단계`, f.rank ? `빈도 ${f.rank.toLocaleString()}위` : "", b >= 4 ? "외운 단어" : b ? `복습 ${b} / 4칸` : ""].filter(Boolean).join(" · ");
   return `
-    <div class="d-bar"><button class="back" data-act="back">${ic("prev")}단어 목록</button>
+    <div class="d-bar"><button class="back${DET_FROM ? " keep" : ""}" data-act="back">${ic("prev")}${DET_FROM ? "문제로 돌아가기" : "단어 목록"}</button>
       <button class="btn ${wb[e.w] ? "" : "primary"}" id="addHead" data-act="add-head">${wb[e.w] ? "단어장에 있음" : "단어장에 담기"}</button></div>
     <div class="hero">
       <div class="d-top">${ring(b, picOf(e), "m")}
@@ -680,7 +684,7 @@ function srcLabel() { return `분류: ${CAT_NAME[S.cat]} · ${TIERS.find(t => t[
 const lvSelHtml = id => `<select id="${id}" title="난이도">${LVS.map(([k, n]) => `<option value="${k}" ${S.lv === k ? "selected" : ""}>${n}</option>`).join("")}</select>`;
 function setLv(v) { S.lv = v; const s = $("#lvSel"); if (s) s.value = v; renderList(); }
 
-/* ===== 펼침 선택 버튼 (플래시카드·퀴즈): 버튼을 누르면 아래로 목록이 펼쳐짐 ===== */
+/* ===== 펼침 선택 버튼 (플래시카드): 버튼을 누르면 아래로 목록이 펼쳐짐 ===== */
 let DD = null;
 const lvOk = (e, k) => k === "all" || k.includes(String(lvOf(e)));
 function lvCounts(src) {
@@ -699,8 +703,7 @@ function ddHtml(id, label, opts, cur) {
 }
 function srcDd(id, src) {
   const opts = [["filter", "단어 학습 탭의 분류·빈도 필터"], ["wb", "내 단어장"]];
-  if (id === "qzSrc") opts.push(["ctx", "문장 빈칸 — 단어장에 담긴 문장으로"]);
-  const label = src === "wb" ? "내 단어장" : src === "ctx" ? (QZ.book ? "이 책 문장 빈칸" : "문장 빈칸") : srcLabel().replace(/ · [1-5~]+단계.*$/, "");
+  const label = src === "wb" ? "내 단어장" : srcLabel().replace(/ · [1-5~]+단계.*$/, "");
   return ddHtml(id, label, opts, src);
 }
 function lvDd(id, src) {
@@ -710,22 +713,22 @@ function lvDd(id, src) {
 function ddPick(id, v) {
   DD = null;
   if (id === "fcSrc") { FC.src = v; startFlash(); }
-  else if (id === "qzSrc") { QZ.src = v; QZ.book = null; startQuiz(); }
   else if (id === "fcLv") { setLv(v); startFlash(); }
-  else if (id === "qzLv") { setLv(v); startQuiz(); }
 }
-function ddRerender() { if (S.tab === "flash") renderFlash(); else if (S.tab === "quiz") renderQuiz(); }
+function ddRerender() { if (S.tab === "flash") renderFlash(); }
 
 /* ===== 복습 간격 (몰라요·헷갈려요·알아요) — 이 기기 + 계정 동기화 ===== */
 const SRS_DAYS = [0, 1, 3, 7, 14, 30, 60];
 let srs = local.get("vocab.srs.v1", {});
 function srsSave() { local.set("vocab.srs.v1", srs); SrsSync.push(); }
+// 플래시카드 기록. 틀리면 홈과 같이 칸을 절반만 줄이고, 복습 날이 아닌 단어는 같은 날 여러 번 '알아요'를 눌러도 칸이 더 차지 않음
 function srsRate(w, r) {
   const now = Date.now(), cur = srs[w] || { b: 0, n: 0 };
+  if (cur.k && cur.d > now) return;                          // '이미 알아요' 확인 날짜는 그대로
+  if (r === 2 && srs[w] && cur.d > now && cur.b > 0) return;   // 아직 복습 날이 아님
   let b = cur.b;
-  if (r === 0) b = 0; else if (r === 1) b = Math.max(1, Math.min(b, 2)); else b = Math.min(b + 1, SRS_DAYS.length - 1);
-  const due = r === 0 ? now + 60e3 : r === 1 ? now + 10 * 60e3 : now + SRS_DAYS[b] * 864e5;
-  srs[w] = { b, d: due, n: cur.n + 1, t: now }; srsSave();
+  if (r === 0) b = Math.floor(b / 2); else if (r === 2) b = Math.min(b + 1, SRS_DAYS.length - 1);
+  srs[w] = { b, d: r === 0 ? now + 60e3 : r === 1 ? now + 10 * 60e3 : now + SRS_DAYS[b] * 864e5, n: cur.n + 1, t: now }; srsSave();
 }
 const srsLabel = w => { const x = srs[w]; if (!x) return "처음 보는 카드"; if (x.b === 0) return "다시 볼 카드"; if (x.d - Date.now() > 3e11) return "외운 단어"; return `복습 ${x.b}단계 · ${x.d > Date.now() ? Math.ceil((x.d - Date.now()) / 864e5) + "일 뒤 복습" : "복습할 때"}`; };
 function renderFlash() {
@@ -777,7 +780,6 @@ function renderFlash() {
     <div class="kbd">키보드: Space 뒤집기 · 1 몰라요 · 2 헷갈려요 · 3 알아요 · ← → 이동 · Enter 발음${FC.src === "filter" ? " · 학습 탭의 분류·빈도 필터를 따라요 (최대 300장)" : ""}</div>`;
 }
 
-/* ===================== 퀴즈 ===================== */
 function fcRate(r) {
   const c = FC.list[FC.i]; if (!c) return;
   srsRate(c.w, r);
@@ -786,17 +788,8 @@ function fcRate(r) {
   if (FC.due > 0 && r === 2) FC.due--;
   FC.i = (FC.i + 1) % FC.list.length; FC.flip = false; renderFlash();
 }
-const QZ = { src: "filter", qs: [], i: 0, score: 0, picked: null, wrong: [], autoAdd: true, book: null };
-function startQuiz() {
-  if (QZ.src === "ctx") { QZ.qs = ST.ctxQs(QZ.book); QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = []; renderQuiz(); return; }
-  // 단어장이 아니면 정리된 단어(토목·민감어 거른 홈 단어)에서만 출제
-  const pool = (QZ.src === "wb" ? Object.keys(wb).map(k => MAP.get(k)).filter(Boolean).filter(e => lvOk(e, S.lv)) : filtered().filter(e => e.lite && e.lite.h && (!Home.basic(e.w) || gapSet(e.w)))).filter(hasKo);
-  const others = ENTRIES.filter(hasKo);
-  const pick = shuffle([...pool]).slice(0, 10);
-  if (needDetail(pick, () => buildQuiz(pick, others))) { $("#view-quiz").innerHTML = `<div class="panel empty">문제 준비 중…</div>`; return; }
-  buildQuiz(pick, others);
-}
-/* 기본 단어(in, because, my …)는 뜻을 묻지 않고 예문 빈칸으로만. 보기는 넣어도 말이 되는 것이 없도록 묶음을 손으로 정함 */
+/* ===================== 퀴즈: 기본 단어 빈칸 (화면은 home.js의 Quiz) =====================
+   기본 단어(in, because, my …)는 뜻을 묻지 않고 예문 빈칸으로만. 보기는 넣어도 말이 되는 것이 없도록 묶음을 손으로 정함 */
 const GAP_SETS = [["what", "who", "where", "why", "how", "when"], ["my", "your", "his", "our", "their"], ["me", "him", "us", "them"], ["and", "but", "because", "if"],
   ["from", "with", "about", "of"]];
 const GAP_BAD = { in: ["of", "from", "about"], on: ["of", "from", "about"], at: ["of", "with", "about"], for: ["in", "of", "by"], with: ["of", "from", "into"], about: ["at", "by", "into"], of: ["with", "at", "by"], to: ["of", "with", "about"], by: ["in", "about", "of"], into: ["of", "about", "for"], off: ["of", "in", "to"], more: ["very", "too", "much"], every: ["many", "all", "both"], many: ["much", "every", "a"], both: ["every", "each", "much"], or: ["because", "but", "if"], should: ["did", "was", "has"], her: ["my", "your", "our"], these: ["this", "that", "a"], those: ["this", "that", "a"], this: ["these", "those", "many"] };
@@ -806,99 +799,6 @@ function gapQ(e) {
   if (!exs.length) return null;
   const ex = exs[Math.floor(Math.random() * exs.length)], choices = shuffle([e.w, ...shuffle([...gapSet(e.w)]).slice(0, 3)]);
   return { e, type: "gap", choices, ans: choices.indexOf(e.w), ex, sent: ex[0].replace(re, "$1_____") };
-}
-function buildQuiz(pick, others) {
-  QZ.qs = pick.map(e => {
-    if (QZ.src !== "wb" && Home.basic(e.w)) return gapQ(e);
-    // 오답은 홈과 같은 규칙(같은 품사·뜻 모양·비슷한 빈도, 민감어 제외), 정답·오답 모두 20자 이내 같은 짧은 뜻
-    const H2 = typeof Home !== "undefined" && Home.distract;
-    const sk = x => H2 ? Home.qOf(x.w) : mainBrief(x);
-    const right = sk(e);
-    const wrongs = H2 ? Home.distract(e.w, 3) : shuffle(others.filter(x => x.w !== e.w && sk(x) !== right)).slice(0, 3).map(sk);
-    const choices = shuffle([right, ...wrongs]);
-    const exs = exOf(e);
-    return { e, choices, ans: choices.indexOf(right), ex: exs[Math.floor(Math.random() * exs.length)] };
-  }).filter(Boolean);
-  QZ.i = 0; QZ.score = 0; QZ.picked = null; QZ.wrong = [];
-  renderQuiz();
-}
-function renderQuiz() {
-  const el = $("#view-quiz");
-  const bar = `<div class="bar">
-      ${srcDd("qzSrc", QZ.src)}${QZ.src === "ctx" ? "" : lvDd("qzLv", QZ.src)}
-      <button class="btn sm" data-act="qz-new">새 퀴즈</button>
-      <label class="toggle"><input type="checkbox" id="qzAuto" ${QZ.autoAdd ? "checked" : ""}> 틀린 단어 자동 담기</label>
-      <span class="grow"></span>${QZ.qs.length && QZ.i < QZ.qs.length ? `<span>${QZ.i + 1} / ${QZ.qs.length} · 맞힘 ${QZ.score}</span>` : ""}
-    </div>`;
-  if (!QZ.qs.length) { el.innerHTML = bar + `<div class="panel empty">${QZ.src === "ctx" ? "출제할 문장이 없어요.<br>E북을 읽다가 단어를 <b>단어장에 담으면</b> 그 문장이 빈칸 문제로 나와요." : "출제할 단어가 없어요. 한국어 뜻이 있는 단어만 문제로 나와요."}</div>`; return; }
-  if (QZ.i >= QZ.qs.length) {
-    const perfect = QZ.score === QZ.qs.length;
-    el.innerHTML = bar + `<div class="panel qz">
-      <div class="score">${perfect ? "" : ""}${QZ.score} / ${QZ.qs.length}</div>
-      <p style="text-align:center" class="muted">${perfect ? "전부 맞혔어요!" : "틀린 단어를 다시 확인해 보세요."}</p>
-      ${QZ.wrong.length ? `<div class="sec" style="padding:10px 0 0">${QZ.wrong.map(e => `
-        <div style="margin:12px 0" data-ctx=""><b class="en-font" style="font-size:.9375rem">${tok(e.w)}</b> <span class="muted">— ${esc(allKo(e))}</span>
-        ${e.detail && e.detail.aha ? `<div style="font-size:.6875rem;margin-top:2px">${rich(ahaCut(e.detail.aha)[0], e.w)}</div>` : ""}</div>`).join("")}</div>` : ""}
-      <div style="text-align:center;margin-top:20px"><button class="btn primary" data-act="qz-new">다시 하기</button></div>
-    </div>`;
-    return;
-  }
-  const q = QZ.qs[QZ.i], e = q.e, done = QZ.picked !== null, ex = q.ex;
-  if (q.type === "ctx") { el.innerHTML = bar + ctxQuizHtml(q, e, done); return; }
-  el.innerHTML = bar + `
-    <div class="progress"><i style="width:${QZ.i / QZ.qs.length * 100}%"></i></div>
-    <div class="panel qz">
-      <p class="muted" style="text-align:center;margin:0 0 6px">${q.type === "gap" ? "빈칸에 들어갈 말은?" : "이 단어의 뜻은?"}</p>
-      ${q.type === "gap" ? `<div class="qz-sent" data-ctx="${esc(ex[0])}">${done ? tok(ex[0], e.w) : esc(q.sent)}</div><p class="muted" style="text-align:center;margin:0 0 14px">${esc(ex[1])}</p>` : `<div class="qz-word" data-ctx="">
-        <div class="fc-word">${done ? tok(e.w) : esc(e.w)}</div>
-        <button class="icon-btn" data-say="${esc(e.w)}">${ic("vol")}</button>
-      </div>
-      <div style="text-align:center" class="ipa">${esc(e.ipa || "")}</div>`}
-      <div class="qz-choices">
-        ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""}
-          class="${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${esc(c)}</button>`).join("")}
-      </div>
-      ${done ? `
-        <div class="qz-feedback">
-          <b style="color:${QZ.picked === q.ans ? "var(--good)" : "var(--bad)"}">${QZ.picked === q.ans ? "맞았어요" : "아쉬워요"}</b>
-          ${q.type !== "gap" && realSenses(e).length > 1 ? `<div class="muted" style="font-size:.65625rem;margin-top:6px">이 단어의 다른 뜻: ${realSenses(e).filter(s => briefKo(s) !== q.choices[q.ans]).map(s => esc(briefKo(s))).join(" / ")}</div>` : ""}
-          ${e.detail && e.detail.scene ? sceneHtml(e.detail.scene) : ""}
-          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${ahaHtml(e.detail.aha, e.w)}</span></div>` : ""}
-          ${ex && q.type !== "gap" ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
-            <div style="flex:1"><div class="en" lang="en">${tok(ex[0], e.w)}</div><div class="ko-tr">${esc(ex[1])}</div></div>
-            <button class="icon-btn sm" data-say="${esc(ex[0])}">${ic("vol")}</button></div>` : ""}
-        </div>
-        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제</button></div>` : ""}
-    </div>`;
-}
-/* 책 속 문장 빈칸 문제 */
-function ctxQuizHtml(q, e, done) {
-  const right = QZ.picked === q.ans, ko = hasKo(e) ? mainKo(e) : "";
-  return `<div class="progress"><i style="width:${QZ.i / QZ.qs.length * 100}%"></i></div>
-    <div class="panel qz">
-      <p class="muted" style="text-align:center;margin:0 0 6px">빈칸에 들어갈 단어는? <small>(기본형으로 골라요)</small>${q.bt ? ` · ${esc(q.bt)}` : ""}</p>
-      <div class="qz-sent" data-ctx="${esc(q.sent)}">${done ? tok(q.sent, e.w) : ST.blankHtml(q)}</div>
-      ${!done && ko ? `<div style="text-align:center"><button class="btn sm" data-act="peek" style="font-weight:500">뜻 힌트 <span class="qz-hint">${esc(ko)}</span></button></div>` : ""}
-      <div class="qz-choices">
-        ${q.choices.map((c, i) => `<button data-choice="${i}" ${done ? "disabled" : ""} class="en-font ${done && i === q.ans ? "right" : ""} ${done && i === QZ.picked && i !== q.ans ? "wrong" : ""}">${esc(c)}</button>`).join("")}
-      </div>
-      ${done ? `<div class="qz-feedback">
-          <b style="color:${right ? "var(--good)" : "var(--bad)"}">${right ? "맞았어요" : "아쉬워요"}</b> <b class="en-font">${esc(e.w)}</b>${q.form.toLowerCase() !== e.w ? ` <span class="muted">(문장에서는 '${esc(q.form)}')</span>` : ""} ${ko ? `— ${esc(allKo(e))}` : ""}
-          <button class="icon-btn sm" data-say="${esc(q.sent)}" title="문장 듣기">${ic("vol")}</button>
-          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${ahaHtml(e.detail.aha, e.w)}</span></div>` : ""}
-          <div class="muted" style="font-size:.65625rem;margin-top:6px">${right ? "맞힌 단어는 복습 간격이 늘어나요" : "틀린 단어는 플래시카드에서 다시 나와요"}</div>
-        </div>
-        <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제</button></div>` : ""}
-    </div>`;
-}
-function answer(i) {
-  if (QZ.picked !== null) return;
-  const q = QZ.qs[QZ.i];
-  QZ.picked = i;
-  if (q.type === "ctx" && MAP.get(q.e.w)) srsRate(q.e.w, i === q.ans ? 2 : 0);
-  if (i === q.ans) QZ.score++;
-  else { QZ.wrong.push(q.e); if (QZ.autoAdd && !wb[q.e.w]) addWord(q.e.w, q.ex ? q.ex[0] : ""); }
-  renderQuiz();
 }
 
 /* ===================== 내 단어장 ===================== */
@@ -2455,9 +2355,10 @@ function setTab(tab, fromBack) {
   TTS.stop();
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab || b.dataset.also === tab));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "view-" + tab));
+  DET_FROM = "";
   if (tab !== "study") closeDetail();
   if (tab === "flash") startFlash();
-  if (tab === "quiz") startQuiz();
+  if (tab === "quiz") Home.quiz.open();
   if (tab === "wb") { clearArmed = false; renderWordbook(); }
   if (tab === "study") { renderList(false); renderDetail(); }
   if (tab === "ebook") ebInit();
@@ -2471,13 +2372,12 @@ document.addEventListener("click", ev => {
   if (DD && !ev.target.closest(".dd")) { DD = null; ddRerender(); }
   if (!ev.target.closest("#ebFamDD,.ebf-menu")) toggleEbFamMenu(false);
   if (POP && !ev.target.closest("#pop")) { closePop(); if (!ev.target.closest("[data-say]")) return; }
-  const el = ev.target.closest("[data-say],[data-act],[data-cat],[data-tab],[data-choice],[data-wbf],[data-goto],[data-del],[data-book],[data-ebdel],.item");
+  const el = ev.target.closest("[data-say],[data-act],[data-cat],[data-tab],[data-wbf],[data-goto],[data-del],[data-book],[data-ebdel],.item");
   if (!el || el === document.body) return;   // body의 data-tab(현재 탭 표시)에 걸려 아무 곳이나 눌러도 탭을 다시 그리던 문제 막음
   const d = el.dataset;
   if (d.say !== undefined) return TTS.speak(d.say);
   if (d.tab) return setTab(d.tab);
   if (d.cat) { S.cat = d.cat; renderChips(); renderList(); return; }
-  if (d.choice !== undefined) return answer(+d.choice);
   if (d.wbf) { S.wbFilter = d.wbf; return renderWordbook(); }
   if (d.goto) { setTab("study"); select(d.goto); return; }
   if (d.del) {
@@ -2580,7 +2480,7 @@ document.addEventListener("click", ev => {
       renderPop(null); break;
     }
     case "pop-detail": { const w = POP.w; closePop(); setTab("study"); select(w); break; }
-    case "back": closeDetail(); break;
+    case "back": detailBack(); break;
     case "more": S.shown += 100; renderList(false); break;
     case "add-head":
       if (!wb[S.sel]) { const w = S.sel, ex = exOf(e)[0]; addWord(w, ex ? ex[0] : ""); toast(`'${w}' 단어장에 담았어요`, "취소", () => removeWord(w)); }
@@ -2612,8 +2512,6 @@ document.addEventListener("click", ev => {
     case "fc-rate": fcRate(+d.r); break;
     case "dd-toggle": DD = DD === d.dd ? null : d.dd; ddRerender(); break;
     case "dd-pick": ddPick(d.dd, d.v); break;
-    case "qz-new": startQuiz(); break;
-    case "qz-next": QZ.i++; QZ.picked = null; renderQuiz(); window.scrollTo(0, 0); break;
     case "wb-flash": FC.src = "wb"; setTab("flash"); break;
     case "wb-csv": exportCsv(); break;
     case "wb-clear":
@@ -2627,8 +2525,6 @@ document.addEventListener("change", ev => {
   const t = ev.target;
   if (t.id === "showKo") { S.showKo = t.checked; $("#exList").classList.toggle("hide-ko", !S.showKo); }
   else if (t.id === "fcSrc") { FC.src = t.value; startFlash(); }
-  else if (t.id === "qzSrc") { QZ.src = t.value; startQuiz(); }
-  else if (t.id === "qzAuto") QZ.autoAdd = t.checked;
   else if (t.dataset.known) { wb[t.dataset.known].known = t.checked; saveWb(); renderWordbook(); }
   else if (t.id === "tier") {
     const [kind, k] = t.value.split(":");
@@ -2638,7 +2534,6 @@ document.addEventListener("change", ev => {
   else if (t.id === "lvSel") setLv(t.value);
   else if (t.id === "ebFam") { settings.ebFam = t.value; saveSettings(); renderReader(); }
   else if (t.id === "fcLv") { setLv(t.value); FC.src = "filter"; startFlash(); }
-  else if (t.id === "qzLv") { setLv(t.value); QZ.src = "filter"; startQuiz(); }
   else if (t.id === "sort") { S.sort = t.value; renderList(); }
   else if (t.id === "koOnly") { S.koOnly = t.checked; renderList(); }
   else if (t.id === "voiceSel") { settings.voice = t.value; saveSettings(); TTS.speak("Hello, nice to meet you."); }
@@ -2687,10 +2582,7 @@ document.addEventListener("keydown", ev => {
     else if (ev.key === "Enter") TTS.speak(FC.list[FC.i].w);
     else if (FC.flip && ["1", "2", "3"].includes(ev.key)) fcRate(+ev.key - 1);
   }
-  if (S.tab === "quiz" && QZ.qs[QZ.i]) {
-    if (QZ.picked === null && /^[1-4]$/.test(ev.key)) answer(+ev.key - 1);
-    else if (QZ.picked !== null && ev.key === "Enter") { QZ.i++; QZ.picked = null; renderQuiz(); }
-  }
+  if (S.tab === "quiz") Home.quiz.key(ev);
 });
 
 /* ===================== 시작 ===================== */
@@ -2798,13 +2690,14 @@ function goBack() {
   if (POP) { closePop(); return true; }
   if ($("#settings").classList.contains("on")) { $("#settings").classList.remove("on"); return true; }
   if (S.tab === "home" && typeof Home !== "undefined" && Home.back()) return true;
+  if (S.tab === "quiz" && Home.quiz.back()) return true;
   if (document.querySelector("#addBox,#pdfBox")) { const x = document.querySelector("#addBox [data-r=''],#pdfBox [data-r='']"); if (x) x.click(); return true; }
   if (S.tab === "ebook" && EB.mode === "pdf") { pvClose(); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && RD.sheet && !EB.edit) { RD.sheet = null; renderReader(); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && RD.menu && !EB.edit) { rdMenu(false); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && EB.from) { const f = EB.from; EB.from = null; EB.mode = "lib"; TTS.stop(); setTab(f, true); return true; }
   if (S.tab === "ebook" && EB.mode === "read") { EB.edit = false; TTS.stop(); ST.mode = null; ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); return true; }
-  if (document.body.classList.contains("m-detail")) { closeDetail(); return true; }
+  if (DET_FROM || document.body.classList.contains("m-detail")) { detailBack(); return true; }
   while (TAB_HIST.length) { const t = TAB_HIST.pop(); if (t !== S.tab) { setTab(t, true); return true; } }
   if (S.tab !== "home") { setTab("home", true); return true; }
   return false;
