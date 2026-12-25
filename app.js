@@ -1,6 +1,6 @@
 "use strict";
 /* =====================================================================
-   영단어 아하! — 앱 코드
+   단서(옛 이름: 영단어 아하!) — 앱 코드
    데이터:
      data/index.js   표제어 2만 개 (빈도순, 발음)
      data/en-XX.js   WordNet 영어 뜻 (필요할 때 불러옴)
@@ -261,7 +261,7 @@ function tok(text, hl) {
   let out = "", last = 0;
   text.replace(TOK_RE, (m, off) => {
     out += esc(text.slice(last, off));
-    const lw = lemma(m);
+    const lw = hl && m.toLowerCase() === hl ? hl : lemma(m);   // fitting처럼 fit의 변화형이기도 한 표제어
     const cls = ["tok"];
     if (wb[lw]) cls.push("saved");
     if (hl && lw === hl) cls.push("hl");
@@ -2740,7 +2740,7 @@ const Backup = (function () {
   async function exportFile() {
     const data = {}; keys().forEach(k => data[k] = localStorage.getItem(k));
     const blob = new Blob([JSON.stringify({ app: "vocab-aha", v: 1, at: new Date().toISOString(), data })], { type: "application/json" });
-    const d = new Date(), name = `영단어아하_기록_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
+    const d = new Date(), name = `단서_기록_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
     const file = new File([blob], name, { type: "application/json" });
     try {
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); }
@@ -2756,7 +2756,7 @@ const Backup = (function () {
         if (j.app !== "vocab-aha" || !j.data) throw 0;
         pending = { data: j.data, at: j.at || "", keys: Object.keys(j.data).length }; $("#settings").classList.add("on"); state();
         toast("파일을 읽었어요. '이 파일로 합치기'를 누르세요");
-      } catch (e) { pending = null; toast("영단어 아하! 기록 파일이 아니에요"); state(); }
+      } catch (e) { pending = null; toast("단서 기록 파일이 아니에요"); state(); }
     };
     r.readAsText(f);
   }

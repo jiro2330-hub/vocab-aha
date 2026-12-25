@@ -1,7 +1,7 @@
 {
-  "name": "영단어 아하!",
-  "short_name": "영단어 아하",
-  "description": "자주 쓰는 영어 단어 2만 개를 어원·장면·예문으로 익히는 학습 앱",
+  "name": "단서 — 영어 단어 서재",
+  "short_name": "단서",
+  "description": "영어 책을 읽으며 만난 단어를 어원 이야기로 익히는 앱",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
