@@ -265,7 +265,15 @@ const Home = (function () {
     return o;
   }
   const hasBatchim = t => { const c = t.charCodeAt(t.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 > 0; };
+  // 책에서 담은 단어: 어느 책에서 왔는지와 그 문장. 책 문장의 뜻이 정답 뜻과 다를 수 있어 '여기서'라고 묻지 않음
+  function fromBook(w) {
+    const x = wb[w]; if (!x || !x.book) return "";
+    const b = EB.libLoaded && bookById(x.book), t = b ? (bookMeta(b) || {}).ko || b.title : x.bt; if (!t) return "";
+    return `<small class="hd-src">${esc(t)}에서 담은 단어</small>`;
+  }
   function hookHtml(w, d) {
+    const x = wb[w];
+    if (x && x.book && x.ctx && x.ctx.length <= 80) return `<span class="quote" lang="en">${esc(x.ctx)}</span>무슨 뜻일까요?`;
     const o = originOf(w, d);
     if (o) return `원래 뜻은 <b>‘${esc(o)}’</b>${hasBatchim(o) ? "이었어요" : "였어요"}.<br>지금은 무슨 뜻일까요?`;
     const ex = d.cz && d.ex[0] && d.ex[0][0].length <= 60 ? d.ex[0][0] : "";
@@ -284,8 +292,8 @@ const Home = (function () {
     // 한 화면에 진한 버튼은 하나: 다음 단어 카드 안의 버튼이 곧 시작 버튼
     let main;
     if (!total) main = `<section class="hd-card hd-word"><small>오늘</small><div class="w" style="font-size:1.75rem">쉬어 가는 날이에요</div><p>복습할 단어가 없어요. 책을 읽거나 새 단어를 찾아보세요.</p></section>`;
-    else if (fin) main = `<section class="hd-card hd-word"><small>오늘</small><div class="w" style="font-size:1.75rem">${total}개 다 했어요</div><p>내일 복습할 단어는 ${dueTomorrow()}개예요.</p><button class="hd-start soft" data-h="summary">오늘 기록 보기</button></section>`;
-    else if (tw && hd(tw)) main = `<section class="hd-card hd-word sm" aria-label="다음 단어"><div class="w" lang="en">${esc(tw)}</div><p>${hookHtml(tw, hd(tw))}</p><button class="hd-start soft" data-h="tstart">맞혀 보기</button></section>`;
+    else if (fin) main = `<section class="hd-card hd-word"><small>오늘</small><div class="w" style="font-size:1.5rem">${total}개 다 했어요</div><p>내일 복습할 단어는 ${dueTomorrow()}개예요.</p><button class="hd-start soft" data-h="summary">오늘 기록 보기</button></section>`;
+    else if (tw && hd(tw)) main = `<section class="hd-card hd-word sm" aria-label="다음 단어">${fromBook(tw)}<div class="w" lang="en">${esc(tw)}</div><p>${hookHtml(tw, hd(tw))}</p><button class="hd-start soft" data-h="tstart">맞혀 보기</button></section>`;
     else main = `<section class="hd-card hd-word"><small>${revLeft ? "복습" : "한 번 더"}</small><div class="w" style="font-size:1.75rem">${left}개 남았어요</div><p>${revLeft ? "잊기 직전에 다시 보면 오래 남아요." : "아까 헷갈린 단어를 한 번 더 봐요."}</p><button class="hd-start soft" data-h="start">이어서 하기</button></section>`;
     const yh = H.hist[dayKey(addDays(Date.now(), -1))];
     const yWrong = yh && yh.wrong ? yh.wrong.filter(w => s.items.includes(w) && !s.done[w]).slice(0, 3) : [];
@@ -294,24 +302,26 @@ const Home = (function () {
     const lvl = LEVELS.find(x => x.k === H.level) || LEVELS[1];
     const lvLeft = levelLeft(H.level);
     const nextLv = lvLeft > 0 && lvLeft <= H.dayN * 7 ? `<p class="hd-note">'${esc(lvl.t)}' 새 단어가 ${lvLeft}개 남았어요. 다 보면 다음 단계 단어가 이어서 나와요.</p>` : "";
-    const wk = week();
+    const wk = week(), any = Object.keys(H.hist || {}).length > 0 || Object.keys(srs).length > 0;   // 한 번도 안 했으면 빈 기록은 안 보여 줌
     return `<div class="hd">
       ${tutLine}
+      <div class="hd-nt"><b>E북</b></div>
       ${bookSec()}
-      <div class="hd-prog"><b>오늘의 단어 ${doneN} / ${total}</b><div class="hd-track"><i style="width:${total ? Math.round(doneN / total * 100) : 0}%"></i></div><small>${fin ? "완료" : total ? `약 ${estMin(left)}분 남음` : ""}</small></div>
+      <div class="hd-nt"><b>오늘의 단어</b><small>${doneN} / ${total}${fin ? " · 완료" : total ? ` · 약 ${estMin(left)}분` : ""}</small></div>
       ${main}
       ${lines}
+      ${hlCard()}
       ${s.overdue ? `<p class="hd-note">밀린 복습 ${s.overdue}개는 내일부터 나눠서 나와요.</p>` : ""}
-      <section class="hd-card hd-more">
+      ${any ? `<section class="hd-card hd-more">
         <div class="hd-row"><b>이번 주</b><span class="hd-streak">${st ? `${st}일째 이어 가는 중` : "오늘부터 시작해요"}</span></div>
         <div class="hd-week" aria-label="이번 주 기록">${wk.map(x => `<div class="${x.fin ? "fin" : ""} ${x.today ? "today" : ""}"><i>${x.fin ? ic("check") : ""}</i><small>${x.d}</small></div>`).join("")}</div>
         <div class="hd-row" style="margin-top:14px"><span>외운 단어 <small>네 칸이 다 찬 단어</small></span><b>${new Set([...Object.keys(srs).filter(w => srs[w].b >= 4), ...Object.keys(wb).filter(w => wb[w].known)]).size}개</b></div>
         <div class="hd-row"><span>익히는 중</span><b>${Object.keys(srs).filter(w => srs[w].b > 0 && srs[w].b < 4).length}개</b></div>
-      </section>
+      </section>` : ""}
       ${nextLv}
     </div>`;
   }
-  /* E북이 이 앱의 중심(2026-12-24 사용자 결정): 제목 바로 아래 = 이어 읽기(큰 표지) → 사진·파일·글 담기 → 책장 */
+  /* E북이 이 앱의 중심(2026-12-24 사용자 결정): 홈은 'E북'과 '오늘의 단어' 두 묶음(12-25). 책장은 E북 탭에만 */
   function renderSet() {   // 위쪽 설정 창의 학습 부분
     const el = $("#setLearn"); if (!el || !H.set) return;
     const doneN = Object.keys(H.set.done).length;
@@ -320,25 +330,30 @@ const Home = (function () {
         <div class="hd-opt"><span>매일 공부 시간 알림</span></div>${planHtml(true)}
         <p class="hd-note">복습할 단어가 먼저 나오고 남는 만큼 새 단어가 나와요. 바꾼 설정은 내일부터 적용돼요.${doneN === 0 ? ` <button class="linkbtn" data-h="rebuild">오늘 세트에 바로 적용</button>` : ""}</p>`;
   }
+  /* E북 칸: 위 = 지금 보는 것 하나(책이든 내 자료든 가장 최근 것), 아래 = 넣는 줄 하나 */
   function bookSec() {
-    if (!EB.libLoaded) { ebLib().then(() => { if (S.tab === "home" && V.mode === "home") render(); }); return `<section class="hd-card hb-now hb-wait"></section>`; }
-    const pos = ebPos(), all = [...libBooks(), ...EB.myBooks], by = id => all.find(b => b.id === id);
-    const pctOf = b => { const p = pos[b.id]; return p && p.total ? Math.min(100, Math.round((p.page + 1) / p.total * 100)) : 0; };
-    const read = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0)).map(by).filter(Boolean);
-    const easy = libBooks().filter(b => (bookMeta(b) || {}).lv === 1 && !pos[b.id]), now = read.find(b => pctOf(b) < 100) || read[0];
-    const top = now ? `<button class="hd-card hb-now" data-h="eb" data-v="${esc(now.id)}">${coverHtml(now)}
-        <span class="hb-in"><small>읽던 책</small><b>${esc(now.title)}</b>${bookMeta(now) ? `<em>${esc(bookMeta(now).ko)}</em>` : ""}
-        <span class="hb-bar"><i style="width:${pctOf(now)}%"></i></span><small>${pctOf(now)}% 읽음</small><span class="hb-go">이어 읽기</span></span></button>`
-      : easy.length ? `<button class="hd-card hb-now" data-h="eb" data-v="${esc(easy[0].id)}">${coverHtml(easy[0])}
-        <span class="hb-in"><small>첫 책으로 추천해요</small><b>${esc(easy[0].title)}</b><em>${esc((bookMeta(easy[0]) || {}).ko || "")}</em><small>${esc((bookMeta(easy[0]) || {}).d || "")}</small><span class="hb-go">읽기 시작</span></span></button>` : "";
-    const mine = [...EB.myBooks].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), seen = new Set([(now || easy[0] || {}).id]), row = [];
-    for (const b of [...mine.slice(0, 4), ...read.slice(0, 5), ...easy, ...libBooks().filter(b => (bookMeta(b) || {}).lv === 2)]) if (!seen.has(b.id) && row.length < 10) { seen.add(b.id); row.push(b); }
-    return `${top}
-      <section class="hd-card hb-add"><b>내 자료로 공부하기</b><p>책이나 문제지를 찍으면 글자를 읽어서 단어를 바로 눌러 볼 수 있어요</p>
-        <div><button class="btn" data-act="cam-shot">${ic("cam")}사진 찍기</button><label class="btn">${ic("file")}파일<input type="file" id="hmFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label><button class="btn" data-act="hm-paste">${ic("paste")}붙여넣기</button></div></section>
-      ${hlCard()}
-      <section class="hb-shelf"><div class="hb-h"><b>책장</b><button class="linkbtn" data-tab="ebook">전체 보기</button></div>
-        <div class="hb-row">${row.map(b => `<button data-h="eb" data-v="${esc(b.id)}">${coverHtml(b)}<span>${esc((bookMeta(b) || {}).ko || b.title)}</span>${b.ocr && b.ocr.done < b.ocr.total ? `<small>글자 읽는 중</small>` : pctOf(b) ? `<small>${pctOf(b)}%</small>` : ""}</button>`).join("")}</div></section>`;
+    const add = `<div class="hb-add"><span>사진, PDF, 글을 넣을 수 있어요</span><button data-act="add-open">+ 넣기</button></div>`;
+    if (!EB.libLoaded) { ebLib().then(() => { OCRQ.start(); if (S.tab === "home" && V.mode === "home") render(); }); return `<section class="hd-card hb-one"><div class="hb-now hb-wait"></div>${add}</section>`; }
+    OCRQ.start();
+    const pos = ebPos(), all = [...libBooks(), ...EB.myBooks];
+    const pctOf = b => { const p = pos[b.id]; return !p ? 0 : b.view === "pdf" ? (p.pgn ? Math.round((p.pg + 1) / p.pgn * 100) : 0) : p.total ? Math.min(100, Math.round((p.page + 1) / p.total * 100)) : 0; };
+    const at = b => Math.max((pos[b.id] || {}).at || 0, b.mine ? b.addedAt || 0 : 0);
+    const ttl = b => { const m = bookMeta(b); return `<b>${esc(m ? m.ko : b.title)}</b>`; };
+    const ease = b => (bookMeta(b) || {}).s || 99;   // 가장 쉬운 책부터 추천
+    const seen = all.filter(at).sort((a, b) => at(b) - at(a)), easy = libBooks().filter(b => bookMeta(b) && !pos[b.id]).sort((a, b) => ease(a) - ease(b));
+    const now = seen.find(b => b.mine || pctOf(b) < 100) || (easy.length ? null : seen[0]);   // 내 자료는 한 쪽짜리도 있어서 다 봤어도 남겨 둠
+    let top = "";
+    if (now) {
+      const p = pos[now.id], pct = pctOf(now), ocr = now.ocr && now.ocr.done < now.ocr.total, one = now.mine && (now.view === "pdf" ? now.pdf === 1 : p && p.total === 1);
+      const wait = ocr && now.view !== "pdf" && !now.words;
+      const sub = ocr ? `<small>글자 읽는 중 ${now.ocr.done} / ${now.ocr.total}${now.ocr.kind === "pdf" ? "쪽" : "장"}</small>`
+        : p && !one ? `<span class="hb-pr"><span class="hb-bar"><i style="width:${pct}%"></i></span><small>${now.view === "pdf" ? `${(p.pg || 0) + 1} / ${now.pdf}쪽` : pct + "%"}</small></span>`
+        : `<small>${now.view === "pdf" ? `PDF ${now.pdf}쪽` : now.mine ? "E북" : ""}</small>`;
+      top = `<button class="hb-now" data-h="eb" data-v="${esc(now.id)}" ${wait ? "disabled" : ""}>${coverHtml(now)}
+        <span class="hb-in"><small>${now.mine ? p ? "보던 자료" : "새로 넣은 자료" : "읽던 책"}</small>${ttl(now)}${sub}<span class="hb-go">${wait ? "글자를 다 읽으면 열려요" : p ? pct >= 100 ? "다시 보기" : "이어 읽기" : "읽기 시작"}</span></span></button>`;
+    } else if (easy.length) top = `<button class="hb-now" data-h="eb" data-v="${esc(easy[0].id)}">${coverHtml(easy[0])}
+        <span class="hb-in"><small>${seen.length ? "다음 책으로 추천해요" : "가장 쉬운 책부터 시작해요"}</small>${ttl(easy[0])}<small>${esc((bookMeta(easy[0]) || {}).d || "")}</small><span class="hb-go">읽기 시작</span></span></button>`;
+    return `<section class="hd-card hb-one" id="hbOne">${top}${add}</section>`;
   }
 
   function hlCard() {
@@ -394,7 +409,7 @@ const Home = (function () {
   const choicesHtml = (q, h) => `<div class="hd-choices">${q.choices.map((c, i) => `<button data-h="${h}" data-i="${i}">${esc(c)}</button>`).join("")}</div>`;
   // 아하 설명을 '제목 한 줄 + 설명'으로: dis(나쁜) + aster(별) 꼴이면 조각을, 원래 뜻이 있으면 그 뜻을 제목으로
   function storyHtml(d, w) {
-    const a = d.aha || ""; let head = "", body = a, m;
+    const a = ahaCut(d.aha)[0]; let head = "", body = a, m;   // 나머지는 '자세히 보기'에서
     if ((m = a.match(/^[A-Za-z'-]+\s*=\s*([^.]*?\([^.]*\)[^.]*?)\.\s*([\s\S]*)$/)) && m[1].includes("+") && m[1].length < 60) {
       head = esc(m[1]).replace(/([A-Za-z'-]+)\s*\(([^)]*)\)/g, "<b>$1</b> $2").replace(/\+\s*([A-Za-z'-]+)(?=\s*(\+|$))/g, "+ <b>$1</b>"); body = m[2] || a;
     } else { const o = originOf(w, d); if (o) head = `원래 뜻은 <b>‘${esc(o)}’</b>`; }
@@ -737,5 +752,5 @@ const Home = (function () {
   // 연습 탭 퀴즈도 같은 오답 규칙을 씀
   const distract = (w, n) => { const r = qOf(w); return shuffle(candidates(w).slice(0, 12)).map(qOf).filter(q => q && q !== r).slice(0, n); };
 
-  return { render, renderSet, saved: () => Tut.saved(), basic: w => BASIC.has(w), fresh() { V.hl = undefined; }, prepare, back, tutorial: () => Tut.start(true), distract, qOf, state: () => H, dayKey, today };
+  return { render, renderSet, saved: () => Tut.saved(), books() { const e = $("#hbOne"); if (e && V.mode === "home") e.outerHTML = bookSec(); }, basic: w => BASIC.has(w), fresh() { V.hl = undefined; }, prepare, back, tutorial: () => Tut.start(true), distract, qOf, state: () => H, dayKey, today };
 })();

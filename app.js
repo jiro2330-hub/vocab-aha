@@ -83,6 +83,18 @@ function shortKo(k) {
   if (!t) t = k.replace(/\([^()]*\)/g, "").split(/;\s*/)[0].trim();
   return t.length > 40 ? t.slice(0, 39) + "…" : t;
 }
+// 화면에 쓸 짧은 뜻: 빌드 때 만든 q(낱말 중간에서 자르지 않음)가 있으면 그것
+const briefKo = x => x ? x.q || shortKo(x.ko) : "";
+const mainBrief = e => { const s = senses(e); return s ? briefKo(s.find(x => x.main) || s[0]) : ""; };
+const realSenses = e => (senses(e) || []).filter(x => !x.ref);   // '비슷한 말 구분' 칸은 뜻으로 세지 않음
+/* 긴 아하 설명에서 앞부분(①·발음·혼동 안내가 나오기 전까지)만. 나머지는 '더 보기' */
+function ahaCut(a) {
+  if (!a) return ["", ""];
+  const at = a.search(/\s(?=①|발음|철자|혼동|구분|비교|영·미|콩글리시|문화|형용사 |명사 |동사 |부사 |반대 )/); let h = at > 14 ? a.slice(0, at) : a;
+  if (h.length > 130) { const m = h.slice(0, 130).match(/^[\s\S]*[.!?](?=\s|$)/); if (m && m[0].length > 24 && (m[0].match(/\(/g) || []).length === (m[0].match(/\)/g) || []).length && (m[0].match(/"/g) || []).length % 2 === 0) h = m[0]; }
+  h = h.trim(); return a.length - h.length < 30 ? [a, ""] : [h, a.slice(h.length).trim()];
+}
+const ahaHtml = (a, w) => { const [h, t] = ahaCut(a); return rich(h, w) + (t ? `<span class="aha-rest" hidden> ${rich(t, w)}</span><button class="more-txt" data-act="aha-more">더 보기</button>` : ""); };
 function allKo(e) { const s = senses(e); return s ? s.map(x => x.ko).join(" / ") : ""; }
 function exOf(e) { const s = senses(e); return s ? s.flatMap(x => x.ex) : []; }
 function catsOf(e) { return CATMAP[e.w] || []; }
@@ -379,7 +391,7 @@ function closePop() { POP = null; wordMark(null); $("#pop").classList.remove("on
 function renderPop(anchor) {
   if (!POP) return;
   const pe = MAP.get(POP.w); if (pe) needDetail([pe], () => { if (POP && POP.w === pe.w) renderPop(anchor); });
-  const pop = $("#pop"), e = MAP.get(POP.w), ss = e ? senses(e) : null, f = e ? freqInfo(e) : null;
+  const pop = $("#pop"), e = MAP.get(POP.w), ss = e && senses(e) ? realSenses(e) : null, f = e ? freqInfo(e) : null;
   const saved = !!wb[POP.w];
   pop.innerHTML = `
     <div class="pop-head">
@@ -392,7 +404,7 @@ function renderPop(anchor) {
     ${f ? `<div class="pop-freq">${f.label}${f.rank ? ` · ${f.rank.toLocaleString()}위` : ""}</div>` : ""}
     ${hlBtns(POP.k)}
     <div class="pop-body">
-      ${ss ? `<ol class="pop-senses">${ss.slice(0, 4).map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(shortKo(s.ko))}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>
+      ${ss ? `<ol class="pop-senses">${ss.slice(0, 4).map(s => `<li><span class="pos">${esc(s.pos)}</span> ${esc(briefKo(s))}${s.main ? ` <span class="main-badge">주로</span>` : ""}</li>`).join("")}</ol>
         ${ss.length > 4 ? `<div class="muted pop-more">외 ${ss.length - 4}개 뜻은 '자세히 보기'에서</div>` : ""}
         ${ss[0].ex[0] ? `<div class="pop-ex"><b>예문</b> ${esc(ss[0].ex[0][0])}<br><span class="muted">${esc(ss[0].ex[0][1])}</span></div>` : ""}`
       : `<div id="popEn" class="muted">${e ? "한국어 뜻은 준비 중이에요. 영어 뜻풀이 불러오는 중…" : "단어 목록(2만 개)에 없는 단어예요."}</div>`}
@@ -473,12 +485,12 @@ const FUNC_POS = /^(관사|한정사|전치사|접속사|대명사|조동사|부
 function picOf(e) {
   if (!e) return "";
   const pos = e.lite ? e.lite.pos : ((senses(e) || [])[0] || {}).pos || "";
-  const sc = e.detail && e.detail.scene, raw = e.lite && e.lite.emo ? e.lite.emo : sc ? (sc.find(x => x[0] !== "🔁") || sc[0])[0].split(" ")[0] : "";
+  const sc = e.detail && e.detail.scene, raw = e.lite && e.lite.emo ? e.lite.emo : sc ? (sc.find(x => x[0] !== "🔁") || sc[0] || [""])[0].split(" ")[0] : "";
   return !raw || FUNC_POS.test(pos) ? (e.w.length <= 4 ? esc(e.w) : esc(e.w[0])) : esc(raw);
 }
 const boxOf = w => Math.max((srs[w] || {}).b || 0, wb[w] && wb[w].known ? 4 : 0);
 function itemHtml(e) {
-  const ko = shortKo(mainKo(e)), b = boxOf(e.w), byLv = /^lv/.test($("#sort").value);
+  const ko = mainBrief(e), b = boxOf(e.w), byLv = /^lv/.test($("#sort").value);
   return `<li class="item ${S.sel === e.w ? "on" : ""}" data-id="${esc(e.w)}" data-ctx="">
       ${ring(b, picOf(e))}
       <span class="txt"><span class="hw">${esc(e.w)}</span>
@@ -513,62 +525,68 @@ function sceneHtml(scene) {
 
 /* ===================== 학습: 상세 ===================== */
 function heroHtml(e) {
-  const f = freqInfo(e), ss = senses(e) || [], cats = catsOf(e), main = ss.find(x => x.main) || ss[0];
-  const meta = [cats.map(c => CAT_NAME[c]).join("·"), `난이도 ${lvOf(e)}단계`, f.label, f.rank ? `빈도 ${f.rank.toLocaleString()}위` : ""].filter(Boolean).join(" · ");
+  const f = freqInfo(e), b = boxOf(e.w);
+  const meta = [`난이도 ${lvOf(e)}단계`, f.rank ? `빈도 ${f.rank.toLocaleString()}위` : "", b >= 4 ? "외운 단어" : b ? `복습 ${b} / 4칸` : ""].filter(Boolean).join(" · ");
   return `
-    <button class="back" data-act="back">${ic("prev")}단어 목록</button>
+    <div class="d-bar"><button class="back" data-act="back">${ic("prev")}단어 목록</button>
+      <button class="btn ${wb[e.w] ? "" : "primary"}" id="addHead" data-act="add-head">${wb[e.w] ? "단어장에 있음" : "단어장에 담기"}</button></div>
     <div class="hero">
-      <div class="d-top">${ring(boxOf(e.w), picOf(e), "m")}
+      <div class="d-top">${ring(b, picOf(e), "m")}
         <div>
-          <div class="d-head" data-ctx=""><div class="d-word">${tok(e.w)}</div>
-            <button class="icon-btn" data-say="${esc(e.w)}" title="발음 듣기">${ic("vol")}</button><span class="ipa">${esc(e.ipa || "")}</span></div>
-          ${main ? `<div class="d-main">${esc(shortKo(main.ko))}</div>` : ""}
+          <div class="d-head" data-ctx=""><div class="d-word${e.w.length > 9 ? " long" : ""}">${tok(e.w)}</div>
+            <button class="icon-btn" data-say="${esc(e.w)}" title="발음 듣기">${ic("vol")}</button></div>
+          <div class="ipa">${esc(e.ipa || "")}</div>
           <div class="d-meta">${esc(meta)}</div>
         </div>
       </div>
-      <div class="d-save"><button class="btn ${wb[e.w] ? "" : "primary"}" id="addHead" data-act="add-head">${wb[e.w] ? "단어장에 있음" : "단어장에 담기"}</button></div>
-    </div>
-    ${ss.length > 1 ? `<div class="sec"><h3>뜻 ${ss.length}개</h3><ol class="sense-sum">
-        ${ss.map((x, i) => `<li data-act="jump" data-i="${i}"><span class="n">${i + 1}</span><span class="t">${esc(shortKo(x.ko))}</span><span class="pos">${esc(x.pos)}${x.main ? " · 가장 많이 씀" : ""}</span></li>`).join("")}
-      </ol></div>` : ""}`;
-}
-function sensesHtml(e) {
-  const ss = senses(e), d = e.detail;
-  let n = 0;
-  const total = ss.reduce((a, s) => a + s.ex.length, 0);
-  return `<div class="sec">
-      <h3>뜻별로 자세히 <small>${ss.length}개 뜻 · 예문 ${total}개</small></h3>
-      <div class="ex-tools">
-        <button class="btn sm" data-act="play-all">${ic("play")}예문 전체 듣기</button>
-        <button class="btn sm" data-act="stop">${ic("stop")}정지</button>
-        <label class="toggle"><input type="checkbox" id="showKo" ${S.showKo ? "checked" : ""}> 해석 보기</label>
-      </div>
-      <div id="exList" class="${S.showKo ? "" : "hide-ko"}">
-      ${ss.map((s, i) => `
-        <div class="sense ${s.main ? "is-main" : ""}" id="sense-${i}">
-          <div class="sense-head">
-            <span class="sense-no">${i + 1}</span>
-            <div style="flex:1">
-              <div class="sense-ko">${esc(s.ko)}</div>
-              <div class="sense-meta"><span class="pos">${esc(s.pos)}</span>${s.main ? `<span class="main-badge">가장 많이 쓰는 뜻</span>` : ""}</div>
-            </div>
-            ${s.ex.length > 1 ? `<button class="btn sm" data-act="play-sense" data-i="${i}">${ic("play")}듣기</button>` : ""}
-          </div>
-          ${s.feel ? `<div class="feel" data-ctx=""><b>이럴 때 써요</b><span>${rich(s.feel, e.w)}</span></div>` : ""}
-          <ol class="ex">
-            ${s.ex.map(([en, ko]) => `
-              <li data-ctx="${esc(en)}" data-n="${n++}">
-                <div class="en" lang="en">${tok(en, e.w)}</div>
-                <button class="icon-btn sm" data-say="${esc(en)}" title="문장 듣기">${ic("vol")}</button>
-                <div class="ko-tr" data-act="peek">${esc(ko)}</div>
-              </li>`).join("")}
-          </ol>
-        </div>`).join("")}
-      </div>
-      ${d ? "" : `<p class="soon">이 단어는 <b>간단판</b>이에요. '이럴 때 써요' 설명·아하 그림·어원·예문 5개 이상의 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
     </div>`;
 }
+const exLi = (x, n, w, hide) => `<li data-ctx="${esc(x[0])}" data-n="${n}" ${hide ? "hidden" : ""}>
+                <div class="en" lang="en">${tok(x[0], w)}</div>
+                <button class="icon-btn sm" data-say="${esc(x[0])}" title="문장 듣기">${ic("vol")}</button>
+                <div class="ko-tr" data-act="peek">${esc(x[1])}</div>
+              </li>`;
+function sensesHtml(e) {
+  const all = senses(e), ss = all.map((s, i) => [s, i]).filter(([s]) => !s.ref), d = e.detail; let n = 0;
+  const has = x => { const k = e.w.toLowerCase().slice(0, Math.max(3, e.w.length - 2)); return x[0].toLowerCase().includes(k); };
+  return `<div class="sec d-mean">
+      <h3>뜻과 예문 <span class="d-tools"><button class="icon-btn sm" data-act="play-all" aria-label="예문 전체 듣기">${ic("play")}</button><button class="icon-btn sm d-stop" data-act="stop" aria-label="정지">${ic("stop")}</button>
+        <label class="toggle"><input type="checkbox" id="showKo" ${S.showKo ? "checked" : ""}> 해석</label></span></h3>
+      <div id="exList" class="${S.showKo ? "" : "hide-ko"}">
+      ${ss.map(([s, i], k) => {
+        const good = x => has(x) - (/[\[ˈə]|\bUK\b|\bUS\b|"|\bmeans?\b/.test(x[0]) ? .5 : 0) - (x[0].length > 100 ? .3 : 0), ex = [...s.ex].sort((a, b) => good(b) - good(a)),   // 말의 차이·발음을 설명하는 문장은 뒤로
+          show = ss.length > 2 || !s.main || (ex[1] && good(ex[1]) < 1) ? 1 : 2, story = s.feel && s.feel.length > 70, long = !s.lite && (story || s.ko.length > briefKo(s).length + 24);
+        return `<div class="sense ${s.main ? "is-main" : ""}" id="sense-${i}">
+          <div class="sense-ko">${ss.length > 1 ? `<span class="sense-no">${k + 1}</span>` : ""}<span>${esc(long ? briefKo(s) : s.ko)}</span><small>${esc(s.pos.replace(/\s*[—-]\s*뜻만/, "").replace(/\(⛔\s*/, "("))}</small></div>
+          ${s.feel && !story ? `<div class="feel" data-ctx=""><span>${rich(s.feel, e.w)}</span></div>` : ""}
+          <ol class="ex">${ex.map((x, q) => exLi(x, n++, e.w, q >= show)).join("")}</ol>
+          ${s.also ? `<div class="d-also"><b>이런 뜻도 있어요</b>${s.also.map(a => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
+          <div class="d-more">${ex.length > show ? `<button class="linkbtn" data-act="ex-more">예문 ${ex.length - show}개 더</button>` : ""}${long ? `<button class="linkbtn" data-act="d-open">뜻 자세히</button>` : ""}</div>
+          ${long ? `<p class="d-full" data-ctx="" hidden>${rich(s.ko, e.w)}${story ? `<br><br>${rich(s.feel, e.w)}` : ""}</p>` : ""}
+        </div>`; }).join("")}
+      </div>
+      ${d ? "" : `<p class="soon">이 단어는 <b>간단판</b>이에요. 아하 그림·어원·예문이 있는 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
+    </div>`;
+}
+/* 함께 쓰는 표현: 그 단어가 실제로 들어간 것만 */
+function collUse(e) {
+  const w = e.w.toLowerCase(), k = w.length > 5 ? w.slice(0, w.length - 2) : w, c = (e.detail.coll || []).filter(x => x.toLowerCase() !== w);
+  const use = c.filter(x => x.toLowerCase().includes(k) && x.includes(" ")), one = c.filter(x => x.toLowerCase().includes(k) && !x.includes(" "));
+  return use.length ? [...use, ...one] : [];
+}
+/* 헷갈리는 말: 차이 설명의 '비교: a = 뜻, b = 뜻' → 한 줄씩. 없으면 '구분' 칸의 a(뜻) / b(뜻) */
+function splitTop(t, re) { const o = []; let d = 0, c = ""; for (const ch of t) { if (ch === "(" || ch === "[") d++; else if (ch === ")" || ch === "]") d = Math.max(0, d - 1); if (!d && re.test(ch)) { o.push(c.trim()); c = ""; } else c += ch; } return [...o, c.trim()].filter(Boolean); }
+function similar(e) {
+  const d = e.detail, out = [], seen = new Set([e.w.toLowerCase()]), nz = d.nuance || "", at = nz.search(/비교(?:\([^)]*\))?:/);
+  const add = (w, m) => { w = w.trim(); m = m.replace(/\s*\(반대\)/, " — 반대말").replace(/\.$/, "").trim(); if (!w || !m || seen.has(w.toLowerCase()) || w.length > 26 || !/[가-힣]/.test(m) || m.length > 70) return; seen.add(w.toLowerCase()); out.push([w, m]); };
+  const cut = at < 0 ? [] : splitTop(nz.slice(at).replace(/^비교(?:\([^)]*\))?:\s*/, ""), /[,;]/).reduce((o, x) => { if (o.length && /^[가-힣~]/.test(x) && x.length < 16) o[o.length - 1] += ", " + x; else o.push(x); return o; }, []);   // "argue = 언쟁하다, 주장하다"의 뒤쪽 뜻을 붙임
+  for (const x of cut) { const m = x.match(/^([A-Za-z][A-Za-z' /-]*?)\s*=\s*(.+)$/); if (m) add(m[1], m[2]); }
+  if (out.length < 2) for (const s of (d.senses || []).filter(x => x.ref)) for (const x of splitTop(s.ko.replace(/\s*(?:구분|비교)\s*$/, ""), /[/·,;]/)) { const m = x.match(/^([A-Za-z][A-Za-z' -]*?)\s*\((.+)\)$/); if (m) add(m[1], m[2]); }
+  return out;
+}
 function partSplit(s) {
+  s = s.trim();
+  if (s[0] === "(" && s.endsWith(")")) { const u = s.slice(1, -1), k = u.search(/\s—\s|;/); if (k > 0) return [u.slice(0, k).trim(), u.slice(k).replace(/^[\s—;]+/, "")]; return [u, ""]; }   // "(동사 꼬리 — …)"처럼 통째로 괄호인 것
   const i = s.indexOf("(");
   if (i <= 0) return [s.trim(), ""];
   let t = s.slice(i).trim();
@@ -581,17 +599,6 @@ function partsDetail(parts) {
   return `<ul class="parts-detail">${parts.map(p => { const [m, t] = partSplit(p[1]);
     return `<li><b lang="en">${esc(p[0])}</b><span><em>${esc(m)}</em>${t ? ` — ${esc(t)}` : ""}</span></li>`; }).join("")}</ul>`;
 }
-function clampLong(root) {
-  root.querySelectorAll(".aha-text > span, .sense-ko, .feel > span, .nuance, .ety").forEach(x => {
-    if (x.nextElementSibling && x.nextElementSibling.classList.contains("more-txt")) return;
-    x.classList.add("clamp");
-    if (x.scrollHeight > x.clientHeight + 4) {
-      const b = document.createElement("button");
-      b.className = "more-txt"; b.dataset.act = "more-txt"; b.textContent = "더 보기";
-      x.after(b);
-    } else x.classList.remove("clamp");
-  });
-}
 function renderDetail() {
   const el = $("#detail");
   const e = MAP.get(S.sel);
@@ -599,28 +606,26 @@ function renderDetail() {
   if (needDetail([e], () => { if (S.sel === e.w) renderDetail(); })) { el.innerHTML = `<div class="empty">상세판 불러오는 중…</div>`; return; }
   const d = e.detail, ss = senses(e);
   let html = heroHtml(e);
-  if (d && d.scene) html += `<div class="sec">
-      <h3>그림으로 보기 <button class="replay" data-act="replay">${ic("replay")}다시 보기</button></h3>
-      <div class="aha-card" id="ahaCard">${sceneHtml(d.scene)}
-        <div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, e.w)}</span></div></div></div>`;
   if (ss) html += sensesHtml(e);
   else html += `<div class="sec"><p class="soon">이 단어의 한국어 뜻·예문은 아직 준비 중이에요. 자주 쓰는 단어부터 차례로 채우고 있어요.<br>
       <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(e.w)}" target="_blank" rel="noopener">네이버 사전에서 바로 보기 ↗</a></p></div>`;
+  if (d && d.aha) { const story = d.scene && d.scene.length > 2 && !d.scene.some(x => /\([A-Za-z]/.test(x[1]));   // 이야기로 이어지는 그림만(초반 단어). 뜻을 나열한 그림은 뺌
+    html += `<div class="sec"><h3>아하!${story ? `<button class="replay" data-act="replay">${ic("replay")}다시 보기</button>` : ""}</h3>
+      <div class="aha-card" id="ahaCard">${story ? sceneHtml(d.scene) : ""}<p class="d-aha" data-ctx="">${ahaHtml(d.aha, e.w)}</p></div></div>`; }
   if (d && d.parts) html += `<div class="sec">
       <h3>어원으로 쪼개 보기</h3>
       <div class="parts">${d.parts.map((p, i) => `${i ? `<span class="plus">+</span>` : ""}<div class="part"><span class="p">${esc(p[0])}</span><span class="m">${partMean(p[1])}</span></div>`).join("")}</div>
-      ${partsDetail(d.parts)}
-      <p class="ety" data-ctx="">${rich(d.ety)}</p></div>`;
-  if (d && d.nuance) html += `<div class="sec">
-      <h3>비슷한 말과 차이 · 주의점</h3>
-      <p class="nuance" data-ctx="">${rich(d.nuance, e.w)}</p>
-      ${d.syn && d.syn.length ? `<p class="syn" data-ctx="" style="margin:12px 0 0"><span class="muted" style="font-size:.65625rem">비슷한 말 </span>${d.syn.map(s => tok(s)).join(", ")}</p>` : ""}</div>`;
-  if (d && d.coll) html += `<div class="sec">
-      <h3>자주 쓰는 표현</h3>
-      <div class="colls">${d.coll.map(c => `<span class="coll" data-ctx="${esc(c)}"><span>${tok(c, e.w)}</span><button class="icon-btn sm" data-say="${esc(c)}">${ic("vol")}</button></span>`).join("")}</div></div>`;
+      ${partsDetail(d.parts) || (d.ety || "").length > 90 ? `<div class="d-more"><button class="linkbtn" data-act="d-open">어원 자세히</button></div><div class="d-full" hidden>${partsDetail(d.parts)}<p class="ety" data-ctx="">${rich(d.ety)}</p></div>` : `<p class="ety" data-ctx="">${rich(d.ety)}</p>`}</div>`;
+  if (d && d.coll) { const c = collUse(e), li = (x, i) => `<span class="coll" data-ctx="${esc(x)}" ${i > 5 ? "hidden" : ""}><span>${tok(x, e.w)}</span><button class="icon-btn sm" data-say="${esc(x)}">${ic("vol")}</button></span>`;
+    if (c.length) html += `<div class="sec"><h3>함께 쓰는 표현</h3><div class="colls">${c.map(li).join("")}</div>${c.length > 6 ? `<div class="d-more"><button class="linkbtn" data-act="coll-more">${c.length - 6}개 더</button></div>` : ""}</div>`; }
+  if (d && d.nuance) { const sm = similar(e), refs = (ss || []).filter(x => x.ref).flatMap(x => x.ex), at = d.nuance.search(/비교(?:\([^)]*\))?:/), pre = at > 0 ? d.nuance.slice(0, at).trim() : "", brief = sm.length && pre && pre.length <= 140 && !refs.length, short = !sm.length && d.nuance.length < 170;   // 짧게 쓴 설명은 접지 않고 바로 보임
+    const syn = d.syn && d.syn.length ? `<p class="syn" data-ctx=""><small>비슷한 말</small> ${d.syn.map(s => tok(s)).join(", ")}</p>` : "";
+    html += `<div class="sec"><h3>${sm.length ? "헷갈리는 말" : "더 알아 두기"}</h3>
+      ${brief ? `<p class="nuance d-pre" data-ctx="">${rich(pre, e.w)}</p>` : ""}${sm.length ? `<dl class="d-sim">${sm.slice(0, 4).map(([a, b]) => `<div data-ctx=""><dt lang="en">${tok(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>` : ""}
+      ${brief ? syn : short ? `<p class="nuance" data-ctx="">${rich(d.nuance, e.w)}</p>${syn}` : `${sm.length ? "" : syn}<div class="d-more"><button class="linkbtn" data-act="d-open">차이 자세히</button></div>
+      <div class="d-full" hidden><p class="nuance" data-ctx="">${rich(d.nuance, e.w)}</p>${sm.length ? syn : ""}${refs.length ? `<ol class="ex">${refs.map((x, i) => exLi(x, "r" + i, "", false)).join("")}</ol>` : ""}</div>`}</div>`; }
   if (!d) html += `<div class="sec"><h3>영어 뜻풀이 <small>WordNet 영영사전</small></h3><div id="enDefs" class="endefs muted">불러오는 중…</div></div>`;
   el.innerHTML = html;
-  requestAnimationFrame(() => clampLong(el));
   if (!d) loadEn(e).then(defs => {
     if (S.sel !== e.w) return;
     const box = $("#enDefs"); if (!box) return;
@@ -751,10 +756,10 @@ function renderFlash() {
       </div>
       ${FC.flip ? `
         <div class="fc-back">
-          ${ss ? `<ol class="sense-sum fc-sum">${ss.map((s, i) => `<li><span class="n">${i + 1}</span><span class="t">${esc(shortKo(s.ko))}</span><span class="pos">${esc(s.pos)}${s.main ? " · 가장 많이 씀" : ""}</span></li>`).join("")}</ol>`
+          ${ss ? `<ol class="sense-sum fc-sum">${ss.filter(s => !s.ref).map((s, i) => `<li><span class="n">${i + 1}</span><span class="t">${esc(briefKo(s))}</span><span class="pos">${esc(s.pos)}${s.main ? " · 가장 많이 씀" : ""}</span></li>`).join("")}</ol>`
             : `<p class="d-ko"><span class="muted">한국어 뜻 준비 중</span></p>`}
           ${d && d.scene ? sceneHtml(d.scene) : ""}
-          ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(d.aha, c.w)}</span></div>` : ""}
+          ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${ahaHtml(d.aha, c.w)}</span></div>` : ""}
           ${ex ? `<div class="fc-ex" data-ctx="${esc(ex[0])}">
               <div style="flex:1"><div class="en" lang="en">${tok(ex[0], c.w)}</div><div class="ko-tr">${esc(ex[1] || "")}</div></div>
               <button class="icon-btn sm" data-say="${esc(ex[0])}">${ic("vol")}</button></div>` : ""}
@@ -807,7 +812,7 @@ function buildQuiz(pick, others) {
     if (QZ.src !== "wb" && Home.basic(e.w)) return gapQ(e);
     // 오답은 홈과 같은 규칙(같은 품사·뜻 모양·비슷한 빈도, 민감어 제외), 정답·오답 모두 20자 이내 같은 짧은 뜻
     const H2 = typeof Home !== "undefined" && Home.distract;
-    const sk = x => H2 ? Home.qOf(x.w) : shortKo(mainKo(x));
+    const sk = x => H2 ? Home.qOf(x.w) : mainBrief(x);
     const right = sk(e);
     const wrongs = H2 ? Home.distract(e.w, 3) : shuffle(others.filter(x => x.w !== e.w && sk(x) !== right)).slice(0, 3).map(sk);
     const choices = shuffle([right, ...wrongs]);
@@ -833,7 +838,7 @@ function renderQuiz() {
       <p style="text-align:center" class="muted">${perfect ? "전부 맞혔어요!" : "틀린 단어를 다시 확인해 보세요."}</p>
       ${QZ.wrong.length ? `<div class="sec" style="padding:10px 0 0">${QZ.wrong.map(e => `
         <div style="margin:12px 0" data-ctx=""><b class="en-font" style="font-size:.9375rem">${tok(e.w)}</b> <span class="muted">— ${esc(allKo(e))}</span>
-        ${e.detail && e.detail.aha ? `<div style="font-size:.6875rem;margin-top:2px">${rich(e.detail.aha, e.w)}</div>` : ""}</div>`).join("")}</div>` : ""}
+        ${e.detail && e.detail.aha ? `<div style="font-size:.6875rem;margin-top:2px">${rich(ahaCut(e.detail.aha)[0], e.w)}</div>` : ""}</div>`).join("")}</div>` : ""}
       <div style="text-align:center;margin-top:20px"><button class="btn primary" data-act="qz-new">다시 하기</button></div>
     </div>`;
     return;
@@ -856,9 +861,9 @@ function renderQuiz() {
       ${done ? `
         <div class="qz-feedback">
           <b style="color:${QZ.picked === q.ans ? "var(--good)" : "var(--bad)"}">${QZ.picked === q.ans ? "맞았어요" : "아쉬워요"}</b>
-          ${q.type !== "gap" && senses(e).length > 1 ? `<div class="muted" style="font-size:.65625rem;margin-top:6px">이 단어의 다른 뜻: ${senses(e).filter(s => shortKo(s.ko) !== q.choices[q.ans]).map(s => esc(s.ko)).join(" / ")}</div>` : ""}
+          ${q.type !== "gap" && realSenses(e).length > 1 ? `<div class="muted" style="font-size:.65625rem;margin-top:6px">이 단어의 다른 뜻: ${realSenses(e).filter(s => briefKo(s) !== q.choices[q.ans]).map(s => esc(briefKo(s))).join(" / ")}</div>` : ""}
           ${e.detail && e.detail.scene ? sceneHtml(e.detail.scene) : ""}
-          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
+          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${ahaHtml(e.detail.aha, e.w)}</span></div>` : ""}
           ${ex && q.type !== "gap" ? `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:10px" data-ctx="${esc(ex[0])}">
             <div style="flex:1"><div class="en" lang="en">${tok(ex[0], e.w)}</div><div class="ko-tr">${esc(ex[1])}</div></div>
             <button class="icon-btn sm" data-say="${esc(ex[0])}">${ic("vol")}</button></div>` : ""}
@@ -880,7 +885,7 @@ function ctxQuizHtml(q, e, done) {
       ${done ? `<div class="qz-feedback">
           <b style="color:${right ? "var(--good)" : "var(--bad)"}">${right ? "맞았어요" : "아쉬워요"}</b> <b class="en-font">${esc(e.w)}</b>${q.form.toLowerCase() !== e.w ? ` <span class="muted">(문장에서는 '${esc(q.form)}')</span>` : ""} ${ko ? `— ${esc(allKo(e))}` : ""}
           <button class="icon-btn sm" data-say="${esc(q.sent)}" title="문장 듣기">${ic("vol")}</button>
-          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${rich(e.detail.aha, e.w)}</span></div>` : ""}
+          ${e.detail && e.detail.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${ahaHtml(e.detail.aha, e.w)}</span></div>` : ""}
           <div class="muted" style="font-size:.65625rem;margin-top:6px">${right ? "맞힌 단어는 복습 간격이 늘어나요" : "틀린 단어는 플래시카드에서 다시 나와요"}</div>
         </div>
         <div style="text-align:right;margin-top:14px"><button class="btn primary" data-act="qz-next">다음 문제</button></div>` : ""}
@@ -927,7 +932,7 @@ function renderWordbook() {
     </div>
     <div class="panel">
       ${list.length ? list.map(x => {
-        const e = MAP.get(x.w), ko = e ? shortKo(mainKo(e)) : "";
+        const e = MAP.get(x.w), ko = mainBrief(e);
         return `<div class="wb-row ${x.known ? "known" : ""}" data-ctx="${esc(x.ctx || "")}">
           ${ring(boxOf(x.w), e ? picOf(e) : esc(x.w[0] || ""))}
           <div class="w"><span>${tok(x.w)}</span><button class="icon-btn sm" data-say="${esc(x.w)}" title="발음 듣기">${ic("vol")}</button></div>
@@ -973,7 +978,7 @@ const EB = { mode: "lib", book: null, paras: [], pages: [], page: 0, q: "", myBo
   ann: null, paste: false, secs: [], cum: [0], pos: { pi: 0, ti: 0 }, atEnd: false };
 const ebPos = () => local.get("vocab.ebook.pos", {});
 function saveEbPos() { if (EB.back) return;   // 형광펜 자리를 잠깐 보러 간 동안은 읽던 곳을 바꾸지 않음
-  const p = ebPos(); p[EB.book.id] = { page: EB.page, total: EB.pages.length, at: Date.now(), pi: EB.pos.pi, ti: EB.pos.ti }; local.set("vocab.ebook.pos", p); }
+  const p = ebPos(); p[EB.book.id] = { ...(p[EB.book.id] || {}), page: EB.page, total: EB.pages.length, at: Date.now(), pi: EB.pos.pi, ti: EB.pos.ti }; local.set("vocab.ebook.pos", p); }
 const EB_FONTS = [.75, .8125, .875, 1, 1.125, 1.25, 1.375, 1.5, 1.75];   // 순번이 저장되므로 새 크기는 끝에만 추가
 // E북 글씨체 (영문 + 한글 짝)
 const EB_FAMS = [   // [키, 이름, 글꼴 목록, 구글 폰트 family 값, 분류] — 모두 SIL 오픈 폰트 라이선스(OFL) 무료 글꼴
@@ -1117,11 +1122,11 @@ const IDB = {
     });
   },
   async tx(store, mode, fn) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction(store, mode); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }); },
-  put(b, store = "books") { return this.tx(store, "readwrite", s => s.put(b)).catch(() => {}); },
+  put(b, store = "books") { return this.tx(store, "readwrite", s => s.put(b)).catch(() => false); },
   get(id, store = "books") { return this.tx(store, "readonly", s => s.get(id)).catch(() => null); },
   del(id, store = "books") { return this.tx(store, "readwrite", s => s.delete(id)).catch(() => {}); },
   async all(store = "books") { try { return await this.tx(store, "readonly", s => s.getAll()) || []; } catch (e) { return []; } },
-  async list() { return (await this.all()).map(v => ({ id: v.id, title: v.title, words: v.words, cat: v.cat || "내가 넣은 책", mine: true, ocr: v.ocr || null, updatedAt: v.updatedAt || 0 })); }
+  async list() { return (await this.all()).map(v => ({ id: v.id, title: v.title, words: v.words, cat: v.cat || "내가 넣은 책", mine: true, ocr: v.ocr || null, updatedAt: v.updatedAt || 0, addedAt: v.addedAt || 0, pdf: v.pdf || 0, pdfScan: !!v.pdfScan, view: v.view || "text" })); }
 };
 
 let ebLibP = null;
@@ -1132,8 +1137,8 @@ const ebLib = () => ebLibP || (ebLibP = (async () => {   // 책 목록(단어장
   EB.myBooks = await IDB.list().catch(() => []); EB.libLoaded = true;
 })());
 async function ebInit() {
-  if (!EB.libLoaded) { await ebLib(); if (!EB.ocrOn) { EB.ocrOn = true; OCRQ.resume(); } }
-  else if (!EB.ocrOn) { EB.ocrOn = true; OCRQ.resume(); }
+  if (!EB.libLoaded) await ebLib();
+  OCRQ.start();
   renderEbook();
 }
 
@@ -1193,7 +1198,7 @@ async function loadPdfJs() {
 /* PDF: 글자층이 있으면 바로 읽고, 거의 없으면(스캔) 글자 인식으로 넘김 */
 async function readPdf(file) {
   await loadPdfJs();
-  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const pdf = await pdfjsLib.getDocument(PDF_OPT(await file.arrayBuffer())).promise;
   let text = "", chars = 0;
   for (let i = 1; i <= pdf.numPages; i++) {
     const tc = await (await pdf.getPage(i)).getTextContent();
@@ -1258,10 +1263,12 @@ async function saveMyBook(book, open = true) {
   book.updatedAt = Date.now();
   book.cat = book.cat || "내가 넣은 책";
   book.mine = true;
+  if (!book.addedAt) book.addedAt = Date.now();   // 홈에서 '새로 넣은 자료'로 먼저 보여 줌
   await IDB.put(book);
   EB.myBooks = await IDB.list();
   EBSync.pushBook(book);
-  if (open) { EB.from = null; openBook(book, book.paras); } else renderEbook();
+  if (open) { const f = EB.addFrom || null; EB.addFrom = null; if (S.tab !== "ebook") setTab("ebook"); if (book.view === "pdf") await PV.open(book); else await openBook(book, book.paras); EB.from = f; }
+  else if (S.tab === "home") Home.render(); else renderEbook();
 }
 const bookId = (name, size) => "my-" + (name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9가-힣]+/g, "-").toLowerCase().slice(0, 60) || "book") + "-" + (size || Date.now());
 
@@ -1270,8 +1277,9 @@ async function importFiles(files) {
   files = [...files]; if (!files.length) return;
   const imgs = files.filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(f.name));
   const others = files.filter(f => !imgs.includes(f));
-  let last = null;
-  for (const f of others) last = await importFile(f, others.length === 1 && !imgs.length);
+  const pdfs = others.filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf").length;
+  const view = pdfs ? await askPdf(pdfs) : "text"; if (!view) return;
+  for (const f of others) await importFile(f, others.length === 1 && !imgs.length, view);
   if (imgs.length && OCR_BLOCKED) toast(OCR_BLOCKED_MSG);
   else if (imgs.length) {
     imgs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -1309,10 +1317,11 @@ const CAM_IN = {};
 function camInput(kind) {
   if (CAM_IN[kind]) return CAM_IN[kind];
   const i = document.createElement("input");
-  i.type = "file"; i.accept = "image/*";
+  i.type = "file"; i.accept = kind === "file" ? ".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" : "image/*";
   if (kind === "shot") i.setAttribute("capture", "environment"); else i.multiple = true;
+  i.dataset.kind = kind;
   i.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0";
-  i.addEventListener("change", () => { const fs = [...(i.files || [])]; i.value = ""; if (fs.length) camAdd(fs); });
+  i.addEventListener("change", () => { const fs = [...(i.files || [])]; i.value = ""; if (!fs.length) return; if (kind !== "file") return camAdd(fs); EB.addFrom = S.tab === "home" ? "home" : null; importFiles(fs); });
   document.body.appendChild(i);
   return (CAM_IN[kind] = i);
 }
@@ -1346,7 +1355,7 @@ async function camSave() {
     await IDB.put({ id, kind: "images", files }, "src");
     await saveMyBook({ id, title, words: 0, paras: [], ocr: { done: 0, total: n, kind: "images" } }, false);
   }
-  camReset(); if (S.tab !== "ebook") setTab("ebook"); else renderEbook();
+  camReset(); if (S.tab === "home") Home.render(); else if (S.tab !== "ebook") setTab("ebook"); else renderEbook();
   toast(`사진 ${n}장 글자 인식을 시작해요. 끝나면 알려 드릴게요`);
   OCRQ.add(id);
 }
@@ -1460,20 +1469,24 @@ async function ebExport() {
   toast(`'${name}' 파일로 저장했어요`);
 }
 
-async function importFile(file, open) {
-  EB.busy = `'${file.name}' 여는 중…`; renderEbook();
+async function importFile(file, open, view) {
+  EB.busy = `'${file.name}' 여는 중…`; if (S.tab === "home") toast(EB.busy); else renderEbook();
   try {
-    const ext = file.name.toLowerCase().split(".").pop();
+    const ext = file.type === "application/pdf" ? "pdf" : file.name.toLowerCase().split(".").pop();
     const title = file.name.replace(/\.[^.]+$/, "");
     const id = bookId(file.name, file.size);
-    let paras;
+    let paras, pdf = {};
     if (ext === "pdf") {
       const r = await readPdf(file);
+      if (await IDB.put({ id: id + "#pdf", file }, "src") !== false) pdf = { pdf: r.pages, view, pdfScan: r.scanned };
+      else if (view === "pdf") toast("저장 공간이 모자라 원본 PDF를 보관하지 못했어요. 글자로 넣을게요");
       if (r.scanned) {
         EB.busy = "";
-        if (OCR_BLOCKED) { toast(OCR_BLOCKED_MSG); renderEbook(); return; }
+        const asPdf = pdf.view === "pdf";
+        if (OCR_BLOCKED && !asPdf) { IDB.del(id + "#pdf", "src"); toast(OCR_BLOCKED_MSG); if (S.tab === "ebook") renderEbook(); return; }
+        if (OCR_BLOCKED) { await saveMyBook({ id, title, words: 0, paras: [], ...pdf }, open); toast("스캔한 PDF라 이 화면에서는 단어를 누를 수 없어요. 웹 버전에서 넣으면 돼요"); return; }
         await IDB.put({ id, kind: "pdf", files: [file] }, "src");
-        await saveMyBook({ id, title, words: 0, paras: [], ocr: { done: 0, total: r.pages, kind: "pdf" } }, false);
+        await saveMyBook({ id, title, words: 0, paras: [], ...pdf, ocr: { done: 0, total: r.pages, kind: "pdf" } }, open && asPdf);
         toast(`스캔 PDF예요. ${r.pages}쪽 글자 인식을 시작해요`);
         OCRQ.add(id);
         return;
@@ -1487,8 +1500,8 @@ async function importFile(file, open) {
     else if (ext === "txt") { const t = await file.text(); paras = /\n\s*\n/.test(t) || t.length > 3000 ? reflowText(t) : pasteParas(t); }
     else { EB.busy = ""; toast(`'${file.name}'은(는) 열 수 없는 형식이에요`); renderEbook(); return; }
     EB.busy = "";
-    if (!paras.length) { toast(`'${file.name}'에서 글자를 찾지 못했어요`); renderEbook(); return; }
-    await saveMyBook({ id, title, words: countWords(paras), paras }, open);
+    if (!paras.length && pdf.view !== "pdf") { toast(`'${file.name}'에서 글자를 찾지 못했어요`); renderEbook(); return; }
+    await saveMyBook({ id, title, words: countWords(paras), paras, ...pdf }, open);
   } catch (e) { EB.busy = ""; toast("파일을 열지 못했어요: " + (e.message || e)); renderEbook(); }
 }
 
@@ -1513,7 +1526,9 @@ const OCR = {
     this.loading.catch(() => { this.loading = null; });
     return this.loading;
   },
+  boxes: null,   // 마지막으로 읽은 그림의 단어 자리 [글자, x, y, 폭, 높이, 줄 처음인지]
   async text(img) {
+    this.boxes = [];
     const w = await this.get();
     const { data } = await w.recognize(img, {}, { text: true, blocks: true });
     if (!data.blocks) return data.text || "";
@@ -1523,6 +1538,7 @@ const OCR = {
       for (const par of bl.paragraphs || []) {
         for (const ln of par.lines || []) {
           const ws = ln.words || []; if (!ws.length) continue;
+          ws.forEach((w, i) => { const m = w.text.match(/[A-Za-z][A-Za-z'’-]*/); if (m && (w.confidence ?? 100) > 30) this.boxes.push([m[0], w.bbox.x0, w.bbox.y0, w.bbox.x1 - w.bbox.x0, w.bbox.y1 - w.bbox.y0, i ? 0 : 1, w.text.slice(m.index + m[0].length)]); else if (/[가-힣]/.test(w.text)) this.boxes.push(0); });   // 0 = 한글(문장이 끊기는 곳)
           const h = Math.max(1, ln.bbox.y1 - ln.bbox.y0);
           let t = ws[0].text;
           for (let i = 1; i < ws.length; i++) {
@@ -1541,6 +1557,7 @@ const OCR = {
 /* 인식 대기열: 한 번에 한 권, 쪽마다 저장 → 앱을 닫았다 열면 이어서 */
 const OCRQ = {
   queue: [], running: false,
+  start() { if (!EB.ocrOn) { EB.ocrOn = true; this.resume(); } },   // 앱을 켠 뒤 한 번: 홈이든 E북이든 먼저 여는 쪽에서
   add(id) { if (!this.queue.includes(id)) this.queue.push(id); this.run(); },
   async resume() { for (const b of EB.myBooks) if (b.ocr && b.ocr.done < b.ocr.total && await IDB.get(b.id, "src")) this.add(b.id); },
   async run() {
@@ -1557,7 +1574,7 @@ const OCRQ = {
     const src = await IDB.get(id, "src"); let book = await IDB.get(id);
     if (!src || !book || !book.ocr) return;
     let pdf = null;
-    if (src.kind === "pdf") { await loadPdfJs(); pdf = await pdfjsLib.getDocument({ data: await src.files[0].arrayBuffer() }).promise; }
+    if (src.kind === "pdf") { await loadPdfJs(); pdf = await pdfjsLib.getDocument(PDF_OPT(await src.files[0].arrayBuffer())).promise; }
     book.ocrText = book.ocrText || [];
     for (let i = book.ocr.done; i < book.ocr.total; i++) {
       if (!(await IDB.get(id, "src"))) return;   // 도중에 삭제됨
@@ -1569,12 +1586,14 @@ const OCRQ = {
         await page.render({ canvasContext: img.getContext("2d"), viewport: vp }).promise;
       } else img = src.files[i];
       book.ocrText[i] = await OCR.text(img);
+      if (pdf && book.pdf) { const bx = await IDB.get(id + "#box", "src") || { id: id + "#box", pages: [] }; bx.pages[i] = OCR.boxes.map(b => b && [b[0], b[1] / 2, b[2] / 2, b[3] / 2, b[4] / 2, b[5], b[6]]); await IDB.put(bx, "src"); PV.boxed(id, i); }
       book.ocr.done = i + 1;
       book.paras = (book.ocrBase || []).concat(reflowText(book.ocrText.join("\f")));
       book.words = countWords(book.paras);
+      { const m0 = EB.myBooks.find(b => b.id === id); if (m0 && m0.view) book.view = m0.view; }   // 읽는 동안 보기 방식을 바꿨으면 지킴
       await IDB.put(book);
       const m = EB.myBooks.find(b => b.id === id); if (m) { m.ocr = { ...book.ocr }; m.words = book.words; }
-      if (S.tab === "ebook" && EB.mode === "lib") renderEbook();
+      if (S.tab === "ebook" && EB.mode === "lib") renderEbook(); else if (S.tab === "home") Home.books();
       if (EB.mode === "read" && !EB.edit && EB.book && EB.book.id === id && (i % 5 === 4 || i + 1 === book.ocr.total)) { EB.paras = book.paras; rdPrepare(); renderReader(); }
     }
     delete book.ocrText; delete book.ocrBase; book.ocr = null; book.updatedAt = Date.now();
@@ -1582,9 +1601,204 @@ const OCRQ = {
     EB.myBooks = await IDB.list();
     EBSync.pushBook(book);
     toast(`'${book.title}' 글자 인식을 마쳤어요`);
-    if (S.tab === "ebook" && EB.mode === "lib") renderEbook();
+    if (S.tab === "ebook" && EB.mode === "lib") renderEbook(); else if (S.tab === "home") Home.books();
   }
 };
+
+/* ===== PDF 그대로 보기 (2026-12-25) =====
+   원본 쪽 그림 위에 보이지 않는 글자 자리를 얹어, 단어를 누르면 설명 창이 열림. 두 번 누르면 그 단이 화면 폭에 맞게 커짐
+   - 원본은 이 기기의 IndexedDB src에 'id#pdf', 스캔본의 단어 자리는 'id#box'로 둠(다른 기기로는 안 감)
+   - 책 기록: book.pdf = 쪽 수, book.view = "pdf" | "text". 읽던 쪽은 ebPos의 pg/pgn */
+const PDF_OPT = data => ({ data, cMapUrl: absUrl("lib/cmaps/"), cMapPacked: true });
+const PV = {
+  doc: null, id: "", n: 0, i: 0, z: 1, fit: 1, page: null, v0: null, words: [], text: "", box: null, seq: 0, ocr: false,
+  async open(meta) {
+    const src = await IDB.get(meta.id + "#pdf", "src");
+    if (!src) { toast("이 기기에 원본 PDF가 없어서 글자로 열어요"); return false; }
+    EB.busy = `'${meta.title}' 여는 중…`; EB.mode = "lib"; renderEbook();
+    try {
+      await loadPdfJs();
+      if (this.doc) this.doc.destroy();
+      this.doc = await pdfjsLib.getDocument(PDF_OPT(await src.file.arrayBuffer())).promise;
+    } catch (e) { EB.busy = ""; toast("PDF를 열지 못했어요: " + (e.message || e)); renderEbook(); return true; }
+    EB.busy = ""; EB.book = meta; EB.mode = "pdf"; EB.back = null;
+    const p = ebPos()[meta.id]; this.id = meta.id; this.n = this.doc.numPages; this.i = Math.min((p && p.pg) || 0, this.n - 1); this.z = 0;
+    this.render(); return true;
+  },
+  save() { const a = ebPos(); a[this.id] = { page: 0, total: 0, ...(a[this.id] || {}), at: Date.now(), pg: this.i, pgn: this.n }; local.set("vocab.ebook.pos", a); },
+  close() { this.seq++; if (this.doc) { this.doc.destroy(); this.doc = null; } this.page = null; },
+  render() {
+    if (!this.doc) { EB.mode = "lib"; renderEbook(); return; }
+    document.body.classList.add("rd-full"); document.body.dataset.rdbg = "white";
+    $("#view-ebook").innerHTML = `<div class="rd pv" id="pv">
+      <div class="pv-top"><button class="pv-b" data-act="pv-close" aria-label="뒤로">${ic("back")}</button><b>${esc(EB.book.title)}</b><button class="btn sm" data-act="pv-text">E북으로 보기</button></div>
+      <div class="pv-s" id="pvS"><div class="pv-p" id="pvP"><canvas></canvas><div class="textLayer" aria-hidden="true"></div><div id="pvM"></div></div></div>
+      <div class="rd-foot"><button data-act="pv-go" data-d="-1" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="pvN"></span><button data-act="pv-go" data-d="1" aria-label="다음 쪽">${ic("next")}</button></div></div>`;
+    this.bind(); this.show(this.i);
+  },
+  async show(i, keepZoom) {
+    if (i < 0 || i >= this.n) return;
+    const q = ++this.seq; this.i = i; this.save(); closePop();
+    $("#pvN").textContent = `${i + 1} / ${this.n}쪽`;
+    const page = await this.doc.getPage(i + 1); if (q !== this.seq) return;
+    this.page = page; this.v0 = page.getViewport({ scale: 1 });
+    const s = $("#pvS"); if (!s) return;
+    this.fit = s.clientWidth / this.v0.width;
+    const wide = this.fit * this.v0.height > s.clientHeight * 1.6 && !isMobile();   // PC 넓은 창: 폭을 다 채우면 너무 커서 폭을 줄임
+    if (wide) this.fit = Math.min(this.fit, 1.45);
+    const z = keepZoom && this.z > this.fit * 1.15 ? this.z : this.fit, x = s.scrollLeft;
+    await this.draw(z); if (q !== this.seq) return;
+    s.scrollTo(keepZoom ? Math.min(x, this.left()) : 0, 0);
+  },
+  left() { return this.col(0)[2] * this.z; },
+  async draw(z) {
+    const q = this.seq, page = this.page, p = $("#pvP"); if (!p || !page) return;
+    const v = page.getViewport({ scale: z }), old = p.querySelector("canvas");
+    let d = Math.min(3, Math.max(2, devicePixelRatio || 1)); d = Math.min(d, Math.sqrt(12e6 / (v.width * v.height)));   // 아이폰 그림판 크기 제한
+    const cv = document.createElement("canvas"); cv.width = Math.floor(v.width * d); cv.height = Math.floor(v.height * d);
+    await page.render({ canvasContext: cv.getContext("2d"), viewport: page.getViewport({ scale: z * d }) }).promise;
+    if (q !== this.seq || !p.isConnected) return;
+    this.z = z; p.style.transform = ""; p.style.width = v.width + "px"; p.style.height = v.height + "px";
+    old.replaceWith(cv); old.width = old.height = 0; $("#pvM").innerHTML = "";
+    if (this.wordsOf !== this.id + ":" + this.i) await this.readWords(v, q);
+  },
+  /* 단어 자리: 글자가 든 PDF는 글자층에서, 스캔본은 글자 인식 결과에서. 크기는 원본 기준이라 확대해도 다시 재지 않음 */
+  async readWords(v, q) {
+    const p = $("#pvP"), tl = p.querySelector(".textLayer"), key = this.id + ":" + this.i, z = this.z;
+    tl.innerHTML = ""; tl.style.setProperty("--scale-factor", z);
+    const tc = await this.page.getTextContent();
+    await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: v, textDivs: [] }).promise;
+    if (q !== this.seq) return;
+    const o = p.getBoundingClientRect(), words = []; let text = "";
+    for (const n of tl.childNodes) {
+      if (n.nodeName === "BR") { text += "\n"; continue; }
+      const t = n.firstChild; if (!t || t.nodeType !== 3) continue;
+      for (const m of t.data.matchAll(/[A-Za-z][A-Za-z'’-]*/g)) {
+        const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
+        const b = r.getBoundingClientRect(); words.push({ t: m[0], x: (b.left - o.left) / z, y: (b.top - o.top) / z, w: b.width / z, h: b.height / z, at: text.length + m.index });
+      }
+      text += t.data;
+    }
+    tl.innerHTML = "";
+    if (words.length < 3) {
+      const bx = await IDB.get(this.id + "#box", "src"), pg = bx && bx.pages[this.i];
+      if (q !== this.seq) return;
+      if (pg) { words.length = 0; text = ""; for (const bx of this.order(pg)) { if (!bx) { text += " 가 "; continue; } const [t, x, y, w, h, nl, tail] = bx; text += nl ? "\n" : " "; words.push({ t, x, y, w, h, at: text.length }); text += t + (tail || ""); } }
+      else if (EB.book.pdfScan && this.told !== this.id) { this.told = this.id; toast("스캔한 PDF라 글자를 읽는 중이에요. 다 읽은 쪽부터 단어를 누를 수 있어요"); }
+    }
+    this.words = words; this.text = text; this.wordsOf = key;
+  },
+  /* 글자 인식은 2단 쪽의 두 단을 한 줄로 읽기도 해서, 단을 나눠 위에서 아래로 다시 늘어놓음 */
+  order(pg) {
+    const ws = pg.filter(Boolean), mid = this.v0.width / 2, H = this.v0.height, body = ws.filter(b => b[2] > H * .1 && b[2] < H * .95);
+    if (body.length < 40 || body.filter(b => b[1] < mid - 2 && b[1] + b[3] > mid + 2).length > body.length * .03 || body.filter(b => b[1] >= mid).length < 15) return pg;
+    const hs = ws.map(b => b[4]).sort((a, b) => a - b), h = hs[hs.length >> 1] || 10, out = [];
+    for (const side of [0, 1]) {
+      const list = ws.filter(b => (b[1] + b[3] / 2 >= mid) === !!side).map(b => ({ b, c: b[2] + b[4] / 2 })).sort((a, b) => a.c - b.c), lines = [];
+      for (const x of list) { const l = lines[lines.length - 1]; if (l && x.c - l.c < h * .7) { l.w.push(x.b); l.c = (l.c * (l.w.length - 1) + x.c) / l.w.length; } else lines.push({ c: x.c, w: [x.b] }); }
+      lines.forEach((l, i) => { if (i && l.c - lines[i - 1].c > h * 2.6) out.push(0); l.w.sort((a, b) => a[1] - b[1]).forEach((b, k) => out.push([...b.slice(0, 5), k ? 0 : 1, b[6]])); });
+      out.push(0);
+    }
+    return out;
+  },
+  boxed(id, i) { if (EB.mode === "pdf" && id === this.id && i === this.i && this.page) { this.wordsOf = ""; this.draw(this.z); } },
+  at(cx, cy) {
+    const o = $("#pvP").getBoundingClientRect(), x = (cx - o.left) / this.z, y = (cy - o.top) / this.z;
+    let best = null, bd = 6 / this.z;   // 손가락이 조금 빗나가도 가장 가까운 단어
+    for (const w of this.words) { const dx = Math.max(w.x - x, 0, x - w.x - w.w), dy = Math.max(w.y - y, 0, y - w.y - w.h), k = Math.hypot(dx, dy); if (k < bd) { bd = k; best = w; } }
+    return { x, y, w: best };
+  },
+  ctx(w) {   // 그 단어가 든 문장. 한글·보기 번호·빈 줄에서 끊음
+    const T = this.text, cut = /[가-힣]|\n\s*(?=[①-⑮]|\(?\d{1,2}[.)]\s)|\n\s*\n/g; let a = 0, b = T.length, m;
+    while ((m = cut.exec(T))) { if (m.index < w.at) a = m.index + m[0].length; else { b = m.index; break; } }
+    const part = T.slice(a, b), clean = s => s.replace(/[①-⑮]|\(\s*\)/g, " ").replace(/-\n(?=[a-z])/g, "").replace(/\s+/g, " ").replace(/ ([,.;:!?])/g, "$1").trim();
+    let pos = a;
+    for (const s of splitSentences(part)) { if (w.at < pos + s.length) { const c = clean(s); return c.length <= 320 && c.split(" ").length > 1 ? c : ""; } pos += s.length; }
+    return "";
+  },
+  /* 이 자리가 든 단의 [왼쪽, 오른쪽, 왼쪽 여백 뺀 시작] — 가운데 세로 띠를 지나는 글자가 거의 없으면 2단 */
+  col(x) {
+    const W = this.v0.width, H = this.v0.height, mid = W / 2, body = this.words.filter(w => w.y > H * .1 && w.y < H * .95);
+    const L = body.length ? Math.min(...body.map(w => w.x)) : W * .05, R = body.length ? Math.max(...body.map(w => w.x + w.w)) : W * .95;
+    const cross = body.filter(w => w.x < mid - 2 && w.x + w.w > mid + 2).length, lefts = body.filter(w => w.x + w.w <= mid), rights = body.filter(w => w.x >= mid);
+    const two = body.length > 40 && cross <= body.length * .01 && lefts.length > 15 && rights.length > 8;
+    if (!two) return [L, R, Math.max(0, L - 8)];
+    const list = x < mid ? lefts : rights, l = Math.min(...list.map(w => w.x)), r = Math.max(...list.map(w => w.x + w.w));
+    return [l, r, Math.max(0, l - 8)];
+  },
+  async zoom(x, y, cy) {
+    const s = $("#pvS"); this.seq++;
+    if (this.z > this.fit * 1.15) { await this.draw(this.fit); s.scrollTo(0, Math.max(0, y * this.z - s.clientHeight / 2)); return; }
+    const c = this.col(x), z = Math.min(this.fit * 4, s.clientWidth / (c[1] - c[0] + 16));
+    await this.draw(z > this.fit * 1.15 ? z : this.fit * 1.8);
+    s.scrollTo((z > this.fit * 1.15 ? c[2] : x - s.clientWidth / 2 / this.z) * this.z, Math.max(0, y * this.z - cy));
+  },
+  bind() {
+    const s = $("#pvS"), p = $("#pvP"); let last = 0, tm = 0, g = null, pin = null;
+    p.addEventListener("click", ev => {
+      ev.stopPropagation();   // 바깥 누르기 처리와 겹치지 않게 여기서 끝냄
+      if (POP) { closePop(); $("#pvM").innerHTML = ""; return; }
+      if (g && g.moved) return;
+      const h = this.at(ev.clientX, ev.clientY), now = Date.now(), cy = ev.clientY - s.getBoundingClientRect().top;
+      if (now - last < 300) { clearTimeout(tm); last = 0; this.zoom(h.x, h.y, cy); return; }
+      last = now; clearTimeout(tm);
+      tm = setTimeout(() => {
+        if (!h.w || EB.mode !== "pdf") return; const w = h.w, z = this.z;
+        $("#pvM").innerHTML = `<i style="left:${w.x * z - 2}px;top:${w.y * z - 1}px;width:${w.w * z + 4}px;height:${w.h * z + 2}px"></i>`;
+        onWordClick(lemma(w.t.replace(/[-'’]+$/, "")), this.ctx(w), w.t, $("#pvM").firstChild);
+      }, 300);
+    });
+    const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    s.addEventListener("touchstart", ev => {
+      if (ev.touches.length === 2) {
+        const b = s.getBoundingClientRect(), o = p.getBoundingClientRect(), cx = (ev.touches[0].clientX + ev.touches[1].clientX) / 2, cy = (ev.touches[0].clientY + ev.touches[1].clientY) / 2;
+        pin = { d: dist(ev.touches), k: 1, cx: cx - b.left, cy: cy - b.top, x: (cx - o.left) / this.z, y: (cy - o.top) / this.z }; g = null;
+        p.style.transformOrigin = `${cx - o.left}px ${cy - o.top}px`; return;
+      }
+      g = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, moved: false };
+    }, { passive: true });
+    s.addEventListener("touchmove", ev => {
+      if (pin && ev.touches.length === 2) { pin.k = Math.min(Math.max(dist(ev.touches) / pin.d, this.fit / this.z), this.fit * 5 / this.z); p.style.transform = `scale(${pin.k})`; return; }
+      if (g) { const t = ev.touches[0]; if (Math.hypot(t.clientX - g.x, t.clientY - g.y) > 10) g.moved = true; }
+    }, { passive: true });
+    s.addEventListener("touchend", async ev => {
+      if (pin && ev.touches.length < 2) { const a = pin; pin = null; g = { moved: true }; if (Math.abs(a.k - 1) < .04) { p.style.transform = ""; return; }
+        this.seq++; await this.draw(this.z * a.k); s.scrollTo(a.x * this.z - a.cx, a.y * this.z - a.cy); return; }
+      if (!g || !g.moved || this.z > this.fit * 1.15) return;
+      const t = ev.changedTouches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+      if (g.x > 28 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) this.show(this.i + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+  }
+};
+async function pvClose() { const f = EB.from; EB.from = null; closePop(); PV.close(); EB.mode = "lib"; if (f) setTab(f, true); else { renderEbook(); window.scrollTo(0, 0); } }
+async function setBookView(id, view) {   // 같은 자료를 PDF로 볼지 글자로 볼지. 메뉴에서 언제든 바꿈
+  const b = await IDB.get(id); if (!b) return; b.view = view; await IDB.put(b);
+  const m = EB.myBooks.find(x => x.id === id); if (m) m.view = view;
+  const from = EB.from; if (view === "text") PV.close(); TTS.stop(); await openBookById(id); EB.from = from;
+}
+/* PDF를 넣을 때 한 번 묻기 */
+function askPdf(n) {
+  return new Promise(res => {
+    const box = ovOpen("pdfBox", "low", `<div class="ov-card low-card"><div class="ov-top"><b>${n > 1 ? `PDF ${n}개를 ` : "PDF를 "}어떻게 볼까요?</b><span class="sp"></span><button class="btn sm" data-r="">닫기</button></div>
+      <button class="low-row" data-r="pdf"><b>PDF 그대로 보기</b><small>시험지, 교재처럼 모양이 중요할 때</small></button>
+      <button class="low-row" data-r="text"><b>E북으로 보기</b><small>글자만 뽑아 책처럼 크게 읽을 때</small></button>
+      <p class="muted cam-tip">나중에 읽는 화면에서 바꿀 수 있어요.</p></div>`);
+    box.addEventListener("click", ev => { const b = ev.target.closest("[data-r]"); if (!b && ev.target !== box) return; ev.stopPropagation(); ovClose("pdfBox"); res(b ? b.dataset.r : ""); });
+  });
+}
+/* 홈의 '+ 넣기' */
+function addOpen() {
+  const box = ovOpen("addBox", "low", `<div class="ov-card low-card"><div class="ov-top"><b>내 자료 넣기</b><span class="sp"></span><button class="btn sm" data-r="">닫기</button></div>
+    <button class="low-row" data-r="shot"><b>사진 찍기</b><small>책, 문제지, 프린트</small></button>
+    <button class="low-row" data-r="file"><b>파일 고르기</b><small>PDF, 워드(docx), EPUB, 앨범 사진</small></button>
+    <button class="low-row" data-r="paste"><b>글 붙여넣기</b><small>복사한 영어 글</small></button>
+    <p class="muted cam-tip">카톡으로 받은 파일은 카톡에서 '파일에 저장'한 다음 파일 고르기에서 고르세요.</p></div>`);
+  box.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-r]"); if (!b && ev.target !== box) return; ev.stopPropagation(); ovClose("addBox");
+    const r = b && b.dataset.r; if (r === "shot" || r === "file") camInput(r).click();
+    else if (r === "paste") { EB.from = S.tab === "home" ? "home" : null; EB.addFrom = EB.from; EB.paste = true; EB.mode = "lib"; setTab("ebook"); setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 60); }
+  });
+}
 
 /* 서재 목록: 저작권 만료 고전(어디서나) + PC 전용 책 + 내가 넣은 책
    같은 책이 PC에도 있으면 고전판을 보여 주고, PC판은 읽던 기록이 있을 때만 남긴다 */
@@ -1606,10 +1820,11 @@ async function openBookById(id) {
   await ebLib();
   const meta = bookById(id);
   if (!meta) { toast("이 기기에 없는 책이에요"); return; }
+  if (meta.view === "pdf" && meta.pdf) { const f = EB.from; if (await PV.open(meta)) { EB.from = f; return; } }
   EB.busy = `'${meta.title}' 불러오는 중…`; EB.mode = "lib"; renderEbook();
   const paras = await bookParas(meta);
   EB.busy = "";
-  if (!paras || (!paras.length && !(meta.ocr))) { toast("책을 불러오지 못했어요"); renderEbook(); return; }
+  if (!paras || (!paras.length && !(meta.ocr))) { toast(meta.pdf ? "이 PDF에서는 글자를 찾지 못했어요" : "책을 불러오지 못했어요"); renderEbook(); return; }
   if (!paras.length) { toast("아직 글자 인식 중이에요. 조금 뒤에 다시 열어 주세요"); renderEbook(); return; }
   openBook(meta, paras);
 }
@@ -1675,24 +1890,25 @@ function renderEbook() {
   const el = $("#view-ebook");
   if (!el) return;
   if (EB.mode === "read" && EB.book) return renderReader();
+  if (EB.mode === "pdf") return PV.render();
   document.body.classList.remove("rd-full");
   const pos = ebPos(), q = EB.q.trim().toLowerCase(), filt = EB.filt || "all";
   const every = [...libBooks(), ...EB.myBooks];
   const all = every.filter(b => { const m = bookMeta(b);
     if (q && !(b.title.toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || (m && m.ko.includes(q)))) return false;
     return filt === "all" ? true : filt === "mine" ? !b.pd : filt === "short" ? (b.words || 0) <= 45000 : filt === "d1" ? !!(m && m.lv === 1) : !!(m && m.g === filt); });
-  const pctOf = b => { const p = pos[b.id]; return p && p.total ? Math.round((p.page + 1) / p.total * 100) : 0; };
+  const pctOf = b => { const p = pos[b.id]; return p ? b.view === "pdf" ? (p.pgn ? Math.round((p.pg + 1) / p.pgn * 100) : 0) : p.total ? Math.round((p.page + 1) / p.total * 100) : 0 : 0; };
   const card = b => { const p = pos[b.id], pct = pctOf(b), m = bookMeta(b);
     const ocr = b.ocr && b.ocr.done < b.ocr.total;
     return `<div class="eb-card" data-book="${esc(b.id)}">
       ${coverHtml(b)}
       <div class="eb-info"><b>${esc(b.title)}</b>${m ? `<span class="kt">${esc(m.ko)}</span><span class="muted">${esc(m.d)}</span>` : b.author ? `<span class="eb-author">${esc(b.author)}${b.year ? " · " + b.year : ""}</span>` : ""}
-        <span class="muted">${ocr ? `글자 인식 중 ${b.ocr.done} / ${b.ocr.total}${b.ocr.kind === "pdf" ? "쪽" : "장"}` : `${m ? `<span class="dfc d${m.lv}">${DIFF[m.lv]}</span> · ` : ""}${readTime(b.words)}${p ? ` · ${pct}% 읽음` : ""}`}</span>
+        <span class="muted">${ocr ? `글자 인식 중 ${b.ocr.done} / ${b.ocr.total}${b.ocr.kind === "pdf" ? "쪽" : "장"}` : `${m ? `<span class="dfc d${m.lv}">${DIFF[m.lv]}</span> · ` : ""}${b.view === "pdf" ? `PDF ${b.pdf}쪽` : readTime(b.words)}${p ? ` · ${pct}% 읽음` : ""}`}</span>
       ${ocr ? "" : `<span class="st-badges">${ST.cardBadge(b)}</span>`}
       ${ocr ? `<span class="eb-prog ocr"><i style="width:${Math.round(b.ocr.done / b.ocr.total * 100)}%"></i></span>` : p ? `<span class="eb-prog"><i style="width:${pct}%"></i></span>` : ""}</div>
       ${b.mine ? `<button class="pop-x" data-ebdel="${esc(b.id)}" title="삭제">${ic("x")}</button>` : ""}</div>`; };
   // 읽던 책
-  const nowId = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0)).find(id => every.some(b => b.id === id) && pctOf(every.find(b => b.id === id)) < 100);
+  const nowId = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0)).find(id => { const b = every.find(b => b.id === id); return b && (b.mine || pctOf(b) < 100); });
   const now = !q && filt === "all" && nowId ? every.find(b => b.id === nowId) : null;
   const saved = now ? Object.values(wb).filter(x => x.book === now.id).length : 0;
   const sec = (t, list, sub) => list.length ? `<h3 class="eb-cat">${t} <small>${sub || list.length + "권"}</small></h3><div class="eb-grid">${list.map(card).join("")}</div>` : "";
@@ -1891,6 +2107,7 @@ function renderReader() {
         ${EB.toc.length ? `<button class="btn sm" data-act="rd-sheet" data-p="toc">${ic("toc")}목차</button>` : ""}
         <button class="btn sm" data-act="rd-sheet" data-p="view"><span class="aa">가</span>보기</button>
       </div>
+      ${EB.book.pdf ? `<div class="eb-top rd-row"><button class="btn sm" data-act="eb-pdf">PDF 그대로 보기</button></div>` : ""}
       ${EB.hasKo || (EB.book.mine && !EB.book.ocr) ? `<div class="eb-top">
         ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
         ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">내보내기</button>` : ""}
@@ -2175,7 +2392,7 @@ const EBSync = {
       if (loc && (loc.updatedAt || 0) >= (m.updatedAt || 0)) continue;
       const paras = [];
       for (let i = 0; i < m.parts; i++) { const p = await this.col("parts").doc(sid + "_" + i).get(); if (p.exists) paras.push(...p.data().paras); }
-      await IDB.put({ id: m.id, title: m.title, words: m.words, paras, cat: m.cat || "내가 넣은 책", mine: true, updatedAt: m.updatedAt });
+      await IDB.put({ id: m.id, title: m.title, words: m.words, paras, cat: m.cat || "내가 넣은 책", mine: true, updatedAt: m.updatedAt, ...(loc && loc.pdf ? { pdf: loc.pdf, pdfScan: loc.pdfScan, view: loc.view, addedAt: loc.addedAt } : {}) });
     }
     for (const b of locals) if (!b.ocr && !remote[this.sid(b.id)]) await this.pushBook(await IDB.get(b.id));
     EB.myBooks = await IDB.list();
@@ -2273,7 +2490,7 @@ document.addEventListener("click", ev => {
   if (d.ebdel) {
     if (EB.delArmed !== d.ebdel) { EB.delArmed = d.ebdel; toast("한 번 더 누르면 이 책을 삭제해요"); setTimeout(() => { if (EB.delArmed === d.ebdel) EB.delArmed = null; }, 4000); return; }
     EB.delArmed = null; const id = d.ebdel; OCRQ.queue = OCRQ.queue.filter(x => x !== id || OCRQ.queue[0] === x);
-    Promise.all([IDB.del(id), IDB.del(id, "src"), IDB.del(id, "ann"), EBSync.delBook(id)]).then(async () => { HL.put(id, "", []); EB.myBooks = await IDB.list(); renderEbook(); toast("책을 삭제했어요"); });
+    Promise.all([IDB.del(id), IDB.del(id, "src"), IDB.del(id + "#pdf", "src"), IDB.del(id + "#box", "src"), IDB.del(id, "ann"), EBSync.delBook(id)]).then(async () => { HL.put(id, "", []); EB.myBooks = await IDB.list(); renderEbook(); toast("책을 삭제했어요"); });
     return;
   }
   if (d.book) { EB.from = null; return openBookById(d.book); }
@@ -2286,6 +2503,11 @@ document.addEventListener("click", ev => {
     case "bkBannerX": Backup.hideBanner(); break;
     case "pop-close": closePop(); break;
     case "eb-lib": EB.edit = false; TTS.stop(); ST.mode = null; ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
+    case "pv-close": pvClose(); break;
+    case "pv-go": PV.show(PV.i + +d.d, true); break;
+    case "pv-text": { const b = bookById(EB.book.id); if (b && b.ocr && !b.words) { toast("아직 글자를 읽는 중이에요. 조금 뒤에 눌러 주세요"); break; } setBookView(EB.book.id, "text"); break; }
+    case "eb-pdf": setBookView(EB.book.id, "pdf"); break;
+    case "add-open": addOpen(); break;
     case "eb-prev": rdFlip(-1); break;
     case "eb-next": rdFlip(1); break;
     case "rd-menu": rdMenu(); break;
@@ -2331,7 +2553,6 @@ document.addEventListener("click", ev => {
       break;
     }
     case "eb-export": if (EB.book && EB.book.mine) ebExport(); break;
-    case "hm-paste": EB.paste = true; EB.mode = "lib"; setTab("ebook"); setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 60); break;
     case "eb-paste": EB.paste = !EB.paste; renderEbook(); if (EB.paste) setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 0); break;
     case "eb-paste-save": {
       const text = ($("#pasteText") || {}).value || "", title = (($("#pasteTitle") || {}).value || "").trim() || "붙여넣은 글 " + new Date().toLocaleString("ko-KR");
@@ -2355,7 +2576,7 @@ document.addEventListener("click", ev => {
     case "pop-add": {
       const w = POP.w;
       if (wb[w]) { removeWord(w); toast(`'${w}' 단어장에서 뺐어요`); }
-      else { addWord(w, POP.ctx, S.tab === "ebook" && EB.mode === "read" && EB.book ? { book: EB.book.id, bt: EB.book.title } : null); toast(`'${w}' 단어장에 담았어요`); if (S.tab === "ebook") ST.refreshMarks(); }
+      else { addWord(w, POP.ctx, S.tab === "ebook" && (EB.mode === "read" || EB.mode === "pdf") && EB.book ? { book: EB.book.id, bt: EB.book.title } : null); toast(`'${w}' 단어장에 담았어요`); if (S.tab === "ebook" && EB.mode === "read") ST.refreshMarks(); }
       renderPop(null); break;
     }
     case "pop-detail": { const w = POP.w; closePop(); setTab("study"); select(w); break; }
@@ -2365,12 +2586,16 @@ document.addEventListener("click", ev => {
       if (!wb[S.sel]) { const w = S.sel, ex = exOf(e)[0]; addWord(w, ex ? ex[0] : ""); toast(`'${w}' 단어장에 담았어요`, "취소", () => removeWord(w)); }
       else toast(`'${S.sel}' 이미 단어장에 있어요`);
       break;
+    case "aha-more": { const x = el.previousElementSibling; x.hidden = !x.hidden; el.textContent = x.hidden ? "더 보기" : "접기"; break; }
+    case "ex-more": el.closest(".sense").querySelectorAll(".ex li").forEach(x => { x.hidden = false; }); el.remove(); break;
+    case "coll-more": el.closest(".sec").querySelectorAll(".coll").forEach(x => { x.hidden = false; }); el.parentNode.remove(); break;
+    case "d-open": { const x = el.closest(".sense,.sec").querySelector(".d-full"); x.hidden = !x.hidden; if (!el.dataset.t) el.dataset.t = el.textContent; el.textContent = x.hidden ? el.dataset.t : "접기"; break; }
     case "replay": { const c = $("#ahaCard"); c.querySelector(".scene").outerHTML = sceneHtml(e.detail.scene); break; }
     case "more-txt": { const t = el.previousElementSibling; el.textContent = t.classList.toggle("clamp") ? "더 보기" : "접기 ▴"; break; }
     case "peek": el.classList.toggle("peek"); break;
     case "play-all": {
-      const items = [...document.querySelectorAll("#exList li")];
-      TTS.speakAll(exOf(e).map(x => x[0]), i => items.forEach((li, k) => li.classList.toggle("playing", k === i)));
+      const items = [...document.querySelectorAll("#exList .ex li:not([hidden])")];   // 지금 보이는 예문만
+      TTS.speakAll(items.map(li => li.dataset.ctx), i => items.forEach((li, k) => li.classList.toggle("playing", k === i)));
       break;
     }
     case "play-sense": {
@@ -2418,7 +2643,7 @@ document.addEventListener("change", ev => {
   else if (t.id === "koOnly") { S.koOnly = t.checked; renderList(); }
   else if (t.id === "voiceSel") { settings.voice = t.value; saveSettings(); TTS.speak("Hello, nice to meet you."); }
   else if (t.id === "clickSpeak") { settings.clickSpeak = t.checked; saveSettings(); }
-  else if ((t.id === "ebFile" || t.id === "hmFile") && t.files.length) { const fs = [...t.files]; t.value = ""; if (S.tab !== "ebook") setTab("ebook"); importFiles(fs); }
+  else if (t.id === "ebFile" && t.files.length) { const fs = [...t.files]; t.value = ""; importFiles(fs); }
   else if ((t.id === "camShot" || t.id === "camPick") && t.files.length) { const fs = [...t.files]; t.value = ""; camAdd(fs); }
   else if (t.id === "camTarget") CAM.target = t.value;
   else if (t.id === "ebSlider") rdSeek(+t.value);
@@ -2438,12 +2663,16 @@ let rsTimer;
 window.addEventListener("resize", () => { clearTimeout(rsTimer); rsTimer = setTimeout(() => {
   if (document.querySelector(".ov-bg") || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;   // 자판이 열려 화면 크기가 바뀐 경우엔 다시 그리지 않음
   if (S.tab === "ebook" && EB.mode === "read" && !EB.edit && $("#rdView")) renderReader();
+  if (S.tab === "ebook" && EB.mode === "pdf" && $("#pv")) PV.show(PV.i);
 }, 250); });
 document.addEventListener("keydown", ev => {
   if (ev.key === "Escape" && $("#ebFamDD.open")) { toggleEbFamMenu(false); return; }
   if (ev.key === "Escape" && POP) { closePop(); return; }
   if (ev.key === "Escape" && $("#stModal")) { ST.closeModal(); return; }
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (S.tab === "ebook" && EB.mode === "pdf") {
+    if (ev.key === "Escape") pvClose(); else if (["ArrowRight", "PageDown"].includes(ev.key)) PV.show(PV.i + 1, true); else if (["ArrowLeft", "PageUp"].includes(ev.key)) PV.show(PV.i - 1, true);
+  }
   if (S.tab === "ebook" && EB.mode === "read") {
     if (ev.key === "Escape") { if (RD.menu) rdMenu(false); return; }
     if (["ArrowRight", "PageDown", " "].includes(ev.key)) { ev.preventDefault(); rdFlip(1); }
@@ -2569,6 +2798,8 @@ function goBack() {
   if (POP) { closePop(); return true; }
   if ($("#settings").classList.contains("on")) { $("#settings").classList.remove("on"); return true; }
   if (S.tab === "home" && typeof Home !== "undefined" && Home.back()) return true;
+  if (document.querySelector("#addBox,#pdfBox")) { const x = document.querySelector("#addBox [data-r=''],#pdfBox [data-r='']"); if (x) x.click(); return true; }
+  if (S.tab === "ebook" && EB.mode === "pdf") { pvClose(); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && RD.sheet && !EB.edit) { RD.sheet = null; renderReader(); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && RD.menu && !EB.edit) { rdMenu(false); return true; }
   if (S.tab === "ebook" && EB.mode === "read" && EB.from) { const f = EB.from; EB.from = null; EB.mode = "lib"; TTS.stop(); setTab(f, true); return true; }
@@ -2594,7 +2825,7 @@ function goBack() {
     g = null;
     if (ev.touches.length !== 1) return;
     const t = ev.touches[0], edge = t.clientX < 28;
-    const reading = S.tab === "ebook" && EB.mode === "read";
+    const reading = S.tab === "ebook" && (EB.mode === "read" || EB.mode === "pdf");
     if (!edge && (reading || blocked(ev.target) || scrollsX(ev.target))) return;
     g = { x: t.clientX, y: t.clientY, t: Date.now(), on: false };
   }, { passive: true });
