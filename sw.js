@@ -1,6 +1,6 @@
 // 단서 — 오프라인 저장(서비스 워커). _build/build_pwa.py 가 만든 파일이에요. 직접 고치지 마세요.
-const CACHE = "aha-20261225-1525";
-const PRECACHE = ["classics/library.js", "classics/meta.js", "classics/covers.webp", "fonts/aha-sans.woff2", "fonts/literata-400.woff2", "fonts/literata-600.woff2", "./", "index.html", "app.js", "home.js", "words.js", "ebstudy.js", "device.js", "manifest.webmanifest", "credits.html", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "data/cats.js", "data/clean-words.js", "data/detail-files.js", "data/en-00.js", "data/en-01.js", "data/en-02.js", "data/en-03.js", "data/en-04.js", "data/en-05.js", "data/en-06.js", "data/en-07.js", "data/en-08.js", "data/en-09.js", "data/index.js", "data/ko-001.js", "data/ko-002.js", "data/ko-003.js", "data/ko-004.js", "data/ko-files.js", "data/levels.js", "data/lite.js", "data/pos.js"];
+const CACHE = "aha-20261226-1648";
+const PRECACHE = ["classics/library.js", "classics/meta.js", "classics/covers.webp", "fonts/aha-sans.woff2", "fonts/literata-400.woff2", "fonts/literata-600.woff2", "./", "index.html", "app.js", "home.js", "words.js", "ebstudy.js", "device.js", "manifest.webmanifest", "credits.html", "privacy.html", "support.html", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "data/cats.js", "data/clean-words.js", "data/clue.js", "data/detail-files.js", "data/en-00.js", "data/en-01.js", "data/en-02.js", "data/en-03.js", "data/en-04.js", "data/en-05.js", "data/en-06.js", "data/en-07.js", "data/en-08.js", "data/en-09.js", "data/index.js", "data/ko-001.js", "data/ko-002.js", "data/ko-003.js", "data/ko-004.js", "data/ko-files.js", "data/levels.js", "data/lite.js", "data/pos.js"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
@@ -18,8 +18,7 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   const same = url.origin === location.origin;
-  const font = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
-  if (!same && !font) return;
+  if (!same) return;
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(req, { ignoreSearch: same });
     const net = fetch(req).then(r => { if (r && (r.ok || r.type === "opaque")) c.put(req, r.clone()); return r; }).catch(() => null);

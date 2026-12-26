@@ -111,7 +111,7 @@
 
   // 설정 창에 버튼 추가
   const settings = document.getElementById("settings");
-  if (settings) {
+  if (settings && !(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) {   // 스토어 앱에서는 숨김
     const btn = document.createElement("button");
     btn.className = "pv-open"; btn.type = "button";
     btn.textContent = "화면 미리보기 (휴대폰 · 태블릿 · PC)";

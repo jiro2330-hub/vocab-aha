@@ -166,7 +166,7 @@ function setSyncState(s) {
   };
   const sy = $("#sync");
   if (sy) { sy.textContent = map[s][0]; sy.classList.toggle("cloud", s === "cloud"); }
-  $("#syncNote").textContent = map[s][1];
+  $("#syncNote").textContent = NATIVE ? "단어장은 이 기기에만 저장돼요." : map[s][1];
 }
 const Sync = {
   mode: "local", ref: null, writing: false, dirty: false, timer: null,
@@ -276,6 +276,15 @@ function rich(text, hl) {
 }
 
 let toastTimer;
+/* 스토어 앱(Capacitor) 안에서 열렸는지. 웹에서는 항상 false */
+const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins);
+// 스토어 앱에서 파일 내보내기: 임시 파일을 만들고 폰의 공유 창을 띄움(드라이브·메일·파일 앱에 저장). 취소하면 false
+async function nativeSave(name, text) {
+  const { Filesystem, Share } = Capacitor.Plugins;
+  const { uri } = await Filesystem.writeFile({ path: name, data: text, directory: "CACHE", encoding: "utf8" });
+  try { await Share.share({ title: name, files: [uri] }); return true; }
+  catch (e) { if (/cancel/i.test((e && e.message) || "")) return false; throw e; }
+}
 function toast(msg, actLabel, fn) {
   const t = $("#toast");
   t.innerHTML = `<span>${esc(msg)}</span>${actLabel ? `<button>${esc(actLabel)}</button>` : ""}`;
@@ -569,7 +578,7 @@ function sensesHtml(e) {
           ${long ? `<p class="d-full" data-ctx="" hidden>${rich(s.ko, e.w)}${story ? `<br><br>${rich(s.feel, e.w)}` : ""}</p>` : ""}
         </div>`; }).join("")}
       </div>
-      ${d ? "" : `<p class="soon">이 단어는 <b>간단판</b>이에요. 아하 그림·어원·예문이 있는 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
+      ${d ? "" : `<p class="soon">이 단어는 <b>간단판</b>이에요. 단서와 예문이 있는 상세판은 자주 쓰는 단어부터 차례로 추가됩니다.</p>`}
     </div>`;
 }
 /* 함께 쓰는 표현: 그 단어가 실제로 들어간 것만 */
@@ -603,6 +612,33 @@ function partsDetail(parts) {
   return `<ul class="parts-detail">${parts.map(p => { const [m, t] = partSplit(p[1]);
     return `<li><b lang="en">${esc(p[0])}</b><span><em>${esc(m)}</em>${t ? ` — ${esc(t)}` : ""}</span></li>`; }).join("")}</ul>`;
 }
+/* 단서: 조각 + 왜 그 뜻이 되었는지 한 칸에 (전의 '아하!'와 '어원으로 쪼개 보기'를 합침, 2026-12-25) */
+const FORMULA = /^[A-Za-z' -]+?\s*=\s*([A-Za-z'\/-]+(?:\s*\((?:[^()]|\([^()]*\))*\))?(?:\s*\+\s*[A-Za-z'\/-]+(?:\s*\((?:[^()]|\([^()]*\))*\))?)+)\.\s+/;
+// 글 첫머리의 'confound = con(함께) + found(붓다).'는 위에 조각으로 보이므로 뺌. 조각 수가 다르거나 남는 글이 어색하면 그대로 둠
+function dropFormula(t, parts) {
+  const m = (t || "").match(FORMULA); if (!m || !parts) return t;
+  const n = m[1].replace(/\((?:[^()]|\([^()]*\))*\)/g, "").split("+").length, rest = t.slice(m[0].length);
+  return n === parts.length && rest.length > 14 && !/^(?:→|=|그래서|그러니|그러면|하지만|그런데|이게|이것|둘|즉|곧|여기|\(|발음|철자|혼동)/.test(rest) ? rest : t;
+}
+function clueHtml(e) {
+  const d = e.detail, P = d.parts || [], story = d.scene && d.scene.length > 2 && !d.scene.some(x => /\([A-Za-z]/.test(x[1]));   // 이야기로 이어지는 그림만(초반 단어). 뜻을 나열한 그림은 뺌
+  const tiles = P.length > 1 || (P.length === 1 && P[0][0].replace(/[^A-Za-z]/g, "").toLowerCase() !== e.w.toLowerCase());   // 조각이 단어 자신뿐이면 칸을 안 보임
+  const more = (d.parts ? partsDetail(P) : "") + (d.ety ? `<p class="ety" data-ctx="">${rich(d.ety)}</p>` : "");
+  return `<div class="sec"><h3>단서${story ? `<button class="replay" data-act="replay">${ic("replay")}다시 보기</button>` : ""}</h3>
+      <div class="aha-card" id="ahaCard">${story ? sceneHtml(d.scene) : ""}${tiles ? `<div class="parts">${P.map((p, i) => `${i ? `<span class="plus">+</span>` : ""}<div class="part"><span class="p">${esc(p[0])}</span><span class="m">${partMean(p[1])}</span></div>`).join("")}</div>` : ""}
+      ${d.aha ? `<p class="d-aha" data-ctx="">${ahaHtml(tiles ? dropFormula(d.aha, d.parts) : d.aha, e.w)}</p>` : ""}</div>
+      ${more ? `<div class="d-more"><button class="linkbtn" data-act="d-open">어원 자세히</button></div><div class="d-full" hidden>${more}</div>` : ""}</div>`;
+}
+/* 긴 단어의 끝 글자만 다음 줄로 떨어지지 않게, 한 줄에 들어갈 때까지 제목을 줄임(16pt로도 안 들어가면 원래 크기로 둠) */
+function fitWord() {
+  const h = document.querySelector("#detail .d-word"); if (!h) return;
+  const cut = () => [...h.querySelectorAll(".tok")].some(t => t.getClientRects().length > 1);
+  h.style.fontSize = "";
+  let r = parseFloat(getComputedStyle(h).fontSize) / parseFloat(getComputedStyle(document.documentElement).fontSize);
+  while (cut() && r - .0625 >= 1) { r -= .0625; h.style.fontSize = r + "rem"; }
+  if (cut()) h.style.fontSize = "";
+}
+window.addEventListener("resize", fitWord);
 function renderDetail() {
   const el = $("#detail");
   const e = MAP.get(S.sel);
@@ -613,13 +649,7 @@ function renderDetail() {
   if (ss) html += sensesHtml(e);
   else html += `<div class="sec"><p class="soon">이 단어의 한국어 뜻·예문은 아직 준비 중이에요. 자주 쓰는 단어부터 차례로 채우고 있어요.<br>
       <a href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(e.w)}" target="_blank" rel="noopener">네이버 사전에서 바로 보기 ↗</a></p></div>`;
-  if (d && d.aha) { const story = d.scene && d.scene.length > 2 && !d.scene.some(x => /\([A-Za-z]/.test(x[1]));   // 이야기로 이어지는 그림만(초반 단어). 뜻을 나열한 그림은 뺌
-    html += `<div class="sec"><h3>아하!${story ? `<button class="replay" data-act="replay">${ic("replay")}다시 보기</button>` : ""}</h3>
-      <div class="aha-card" id="ahaCard">${story ? sceneHtml(d.scene) : ""}<p class="d-aha" data-ctx="">${ahaHtml(d.aha, e.w)}</p></div></div>`; }
-  if (d && d.parts) html += `<div class="sec">
-      <h3>어원으로 쪼개 보기</h3>
-      <div class="parts">${d.parts.map((p, i) => `${i ? `<span class="plus">+</span>` : ""}<div class="part"><span class="p">${esc(p[0])}</span><span class="m">${partMean(p[1])}</span></div>`).join("")}</div>
-      ${partsDetail(d.parts) || (d.ety || "").length > 90 ? `<div class="d-more"><button class="linkbtn" data-act="d-open">어원 자세히</button></div><div class="d-full" hidden>${partsDetail(d.parts)}<p class="ety" data-ctx="">${rich(d.ety)}</p></div>` : `<p class="ety" data-ctx="">${rich(d.ety)}</p>`}</div>`;
+  if (d && (d.aha || d.parts)) html += clueHtml(e);
   if (d && d.coll) { const c = collUse(e), li = (x, i) => `<span class="coll" data-ctx="${esc(x)}" ${i > 5 ? "hidden" : ""}><span>${tok(x, e.w)}</span><button class="icon-btn sm" data-say="${esc(x)}">${ic("vol")}</button></span>`;
     if (c.length) html += `<div class="sec"><h3>함께 쓰는 표현</h3><div class="colls">${c.map(li).join("")}</div>${c.length > 6 ? `<div class="d-more"><button class="linkbtn" data-act="coll-more">${c.length - 6}개 더</button></div>` : ""}</div>`; }
   if (d && d.nuance) { const sm = similar(e), refs = (ss || []).filter(x => x.ref).flatMap(x => x.ex), at = d.nuance.search(/비교(?:\([^)]*\))?:/), pre = at > 0 ? d.nuance.slice(0, at).trim() : "", brief = sm.length && pre && pre.length <= 140 && !refs.length, short = !sm.length && d.nuance.length < 170;   // 짧게 쓴 설명은 접지 않고 바로 보임
@@ -630,6 +660,7 @@ function renderDetail() {
       <div class="d-full" hidden><p class="nuance" data-ctx="">${rich(d.nuance, e.w)}</p>${sm.length ? syn : ""}${refs.length ? `<ol class="ex">${refs.map((x, i) => exLi(x, "r" + i, "", false)).join("")}</ol>` : ""}</div>`}</div>`; }
   if (!d) html += `<div class="sec"><h3>영어 뜻풀이 <small>WordNet 영영사전</small></h3><div id="enDefs" class="endefs muted">불러오는 중…</div></div>`;
   el.innerHTML = html;
+  requestAnimationFrame(fitWord);
   if (!d) loadEn(e).then(defs => {
     if (S.sel !== e.w) return;
     const box = $("#enDefs"); if (!box) return;
@@ -762,7 +793,7 @@ function renderFlash() {
           ${ss ? `<ol class="sense-sum fc-sum">${ss.filter(s => !s.ref).map((s, i) => `<li><span class="n">${i + 1}</span><span class="t">${esc(briefKo(s))}</span><span class="pos">${esc(s.pos)}${s.main ? " · 가장 많이 씀" : ""}</span></li>`).join("")}</ol>`
             : `<p class="d-ko"><span class="muted">한국어 뜻 준비 중</span></p>`}
           ${d && d.scene ? sceneHtml(d.scene) : ""}
-          ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>아하!</b><span>${ahaHtml(d.aha, c.w)}</span></div>` : ""}
+          ${d && d.aha ? `<div class="aha-text" data-ctx=""><b>단서</b><span>${ahaHtml(d.aha, c.w)}</span></div>` : ""}
           ${ex ? `<div class="fc-ex" data-ctx="${esc(ex[0])}">
               <div style="flex:1"><div class="en" lang="en">${tok(ex[0], c.w)}</div><div class="ko-tr">${esc(ex[1] || "")}</div></div>
               <button class="icon-btn sm" data-say="${esc(ex[0])}">${ic("vol")}</button></div>` : ""}
@@ -863,9 +894,11 @@ async function exportCsv() {
     catch (e) { toast("복사가 막혀 있어요. PC의 로컬 파일 버전에서 내보내 주세요."); }
     return;
   }
+  const name = `내단어장_${new Date().toISOString().slice(0, 10)}.csv`;
+  if (NATIVE) { try { await nativeSave(name, "﻿" + csv); } catch (e) { toast("내보내지 못했어요"); } return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
-  a.download = `내단어장_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -881,25 +914,25 @@ function saveEbPos() { if (EB.back) return;   // 형광펜 자리를 잠깐 보�
   const p = ebPos(); p[EB.book.id] = { ...(p[EB.book.id] || {}), page: EB.page, total: EB.pages.length, at: Date.now(), pi: EB.pos.pi, ti: EB.pos.ti }; local.set("vocab.ebook.pos", p); }
 const EB_FONTS = [.75, .8125, .875, 1, 1.125, 1.25, 1.375, 1.5, 1.75];   // 순번이 저장되므로 새 크기는 끝에만 추가
 // E북 글씨체 (영문 + 한글 짝)
-const EB_FAMS = [   // [키, 이름, 글꼴 목록, 구글 폰트 family 값, 분류] — 모두 SIL 오픈 폰트 라이선스(OFL) 무료 글꼴
-  ["serif", "명조 (기본)", `"Literata",Georgia,"Noto Serif KR",serif`, "", "명조"],
-  ["batang", "고운 바탕", `"Lora","Gowun Batang",Georgia,serif`, "Lora:wght@400;600&family=Gowun+Batang:wght@400;700", "명조"],
-  ["nmyeongjo", "나눔명조", `"EB Garamond","Nanum Myeongjo",Georgia,serif`, "EB+Garamond:wght@400;600&family=Nanum+Myeongjo:wght@400;700", "명조"],
-  ["hahmlet", "함렛", `"Merriweather","Hahmlet",Georgia,serif`, "Merriweather:wght@400;700&family=Hahmlet:wght@400;600", "명조"],
-  ["songmyung", "송명", `"Crimson Pro","Song Myung",Georgia,serif`, "Crimson+Pro:wght@400;600&family=Song+Myung", "명조"],
-  ["sans", "고딕", `"Inter","Noto Sans KR",sans-serif`, "Inter:wght@400;600", "고딕"],
-  ["ngothic", "나눔고딕", `"Source Sans 3","Nanum Gothic",sans-serif`, "Source+Sans+3:wght@400;600&family=Nanum+Gothic:wght@400;700", "고딕"],
-  ["plex", "IBM 플렉스", `"IBM Plex Sans","IBM Plex Sans KR",sans-serif`, "IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600", "고딕"],
-  ["easy", "읽기 쉬운 고딕", `"Atkinson Hyperlegible","Noto Sans KR",sans-serif`, "Atkinson+Hyperlegible:wght@400;700", "고딕"],
-  ["round", "둥근 고딕", `"Nunito","Gowun Dodum",sans-serif`, "Nunito:wght@400;600&family=Gowun+Dodum", "둥근·귀여운"],
-  ["jua", "주아", `"Fredoka","Jua",sans-serif`, "", "둥근·귀여운"],
-  ["dongle", "동글", `"Quicksand","Dongle",sans-serif`, "Quicksand:wght@400;600&family=Dongle:wght@400;700", "둥근·귀여운"],
-  ["yeonsung", "연성", `"Comic Neue","Yeon Sung",sans-serif`, "Comic+Neue:wght@400;700&family=Yeon+Sung", "둥근·귀여운"],
-  ["hand", "손글씨", `"Patrick Hand","Gaegu",cursive`, "Patrick+Hand&family=Gaegu:wght@400;700", "손글씨"],
-  ["npen", "나눔펜", `"Kalam","Nanum Pen Script",cursive`, "Kalam:wght@400;700&family=Nanum+Pen+Script", "손글씨"],
-  ["poorstory", "푸어 스토리", `"Short Stack","Poor Story",cursive`, "Short+Stack&family=Poor+Story", "손글씨"],
-  ["himelody", "하이 멜로디", `"Indie Flower","Hi Melody",cursive`, "Indie+Flower&family=Hi+Melody", "손글씨"],
-  ["brush", "붓글씨", `"Caveat","Nanum Brush Script",cursive`, "Caveat:wght@400;600&family=Nanum+Brush+Script", "손글씨"]
+const EB_FAMS = [   // [키, 이름, 글꼴 목록, fonts/eb/<키>.css가 있으면 1, 분류] — 모두 SIL 오픈 폰트 라이선스(OFL) 무료 글꼴. 파일은 _build/build_fonts.py로 앱 안에 넣음(인터넷 연결 없이 나옴)
+  ["serif", "명조 (기본)", `"Literata",Georgia,"Noto Serif KR",serif`, 0, "명조"],
+  ["batang", "고운 바탕", `"Lora","Gowun Batang",Georgia,serif`, 1, "명조"],
+  ["nmyeongjo", "나눔명조", `"EB Garamond","Nanum Myeongjo",Georgia,serif`, 1, "명조"],
+  ["hahmlet", "함렛", `"Merriweather","Hahmlet",Georgia,serif`, 1, "명조"],
+  ["songmyung", "송명", `"Crimson Pro","Song Myung",Georgia,serif`, 1, "명조"],
+  ["sans", "고딕", `"Inter","Noto Sans KR",sans-serif`, 1, "고딕"],
+  ["ngothic", "나눔고딕", `"Source Sans 3","Nanum Gothic",sans-serif`, 1, "고딕"],
+  ["plex", "IBM 플렉스", `"IBM Plex Sans","IBM Plex Sans KR",sans-serif`, 1, "고딕"],
+  ["easy", "읽기 쉬운 고딕", `"Atkinson Hyperlegible","Noto Sans KR",sans-serif`, 1, "고딕"],
+  ["round", "둥근 고딕", `"Nunito","Gowun Dodum",sans-serif`, 1, "둥근·귀여운"],
+  ["jua", "주아", `"Fredoka","Jua",sans-serif`, 1, "둥근·귀여운"],
+  ["dongle", "동글", `"Quicksand","Dongle",sans-serif`, 1, "둥근·귀여운"],
+  ["yeonsung", "연성", `"Comic Neue","Yeon Sung",sans-serif`, 1, "둥근·귀여운"],
+  ["hand", "손글씨", `"Patrick Hand","Gaegu",cursive`, 1, "손글씨"],
+  ["npen", "나눔펜", `"Kalam","Nanum Pen Script",cursive`, 1, "손글씨"],
+  ["poorstory", "푸어 스토리", `"Short Stack","Poor Story",cursive`, 1, "손글씨"],
+  ["himelody", "하이 멜로디", `"Indie Flower","Hi Melody",cursive`, 1, "손글씨"],
+  ["brush", "붓글씨", `"Caveat","Nanum Brush Script",cursive`, 1, "손글씨"]
 ];
 /* ----- 본문 모양 '책처럼' -----
    장 제목·시 찾기, 문장부호 다듬기. 화면 표시만 바꾸고 원문·저장 문장은 그대로 */
@@ -925,27 +958,20 @@ function prettyMarks(pEl) {
   });
 }
 const ebFam = () => EB_FAMS.find(f => f[0] === settings.ebFam) || EB_FAMS[0];
-function loadEbFam(f) {
-  if (!f[3] || document.getElementById("ebfam-" + f[0])) return;
+const FAM_CSS = {};   // 글씨체 css를 한 번만 불러옴(앱 안의 파일)
+const famCss = name => FAM_CSS[name] = FAM_CSS[name] || new Promise(res => {
   const l = document.createElement("link");
-  l.rel = "stylesheet"; l.id = "ebfam-" + f[0];
-  l.href = "https://fonts.googleapis.com/css2?family=" + f[3] + "&display=swap";
+  l.rel = "stylesheet"; l.href = `fonts/eb/${name}.css`; l.onload = res;
+  l.onerror = () => { delete FAM_CSS[name]; l.remove(); res(); };
   document.head.appendChild(l);
-}
-function loadEbFamPreview() {   // 메뉴 미리보기용: 글꼴 이름 글자만 조금 받아 옴
-  EB_FAMS.forEach(f => {
-    if (!f[3] || document.getElementById("ebfam-" + f[0]) || document.getElementById("ebfamp-" + f[0])) return;
-    const l = document.createElement("link");
-    l.rel = "stylesheet"; l.id = "ebfamp-" + f[0];
-    l.href = "https://fonts.googleapis.com/css2?family=" + f[3] + "&text=" + encodeURIComponent("Aa" + f[1]) + "&display=swap";
-    document.head.appendChild(l);
-  });
-}
+});
+const loadEbFam = f => f[3] ? famCss(f[0]) : Promise.resolve();
+const loadEbFamPreview = () => famCss("pv");   // 메뉴 미리보기: 이름 글자만 든 작은 글꼴
 const FAM_FRONT = ["serif", "sans", "easy", "batang"];   // 앞에 보이는 4종, 나머지는 '더 보기'
 let famMore = false;
 function ebFamMenuHtml() {
   const cur = ebFam()[0], front = EB_FAMS.filter(f => FAM_FRONT.includes(f[0]) || f[0] === cur), rest = EB_FAMS.filter(f => !front.includes(f));
-  const opt = f => `<button class="dd-opt ebf-opt ${f[0] === cur ? "on" : ""}" data-act="eb-fam-pick" data-f="${f[0]}" style="font-family:${f[2].replace(/"/g, "'")}">
+  const opt = f => `<button class="dd-opt ebf-opt ${f[0] === cur ? "on" : ""}" data-act="eb-fam-pick" data-f="${f[0]}" style="font-family:'PV ${f[0]}',${f[2].replace(/"/g, "'")}">
       <span>${f[1]}</span>${f[0] === cur ? "<small>✓</small>" : ""}</button>`;
   return front.map(opt).join("") + (famMore ? [...new Set(rest.map(f => f[4]))].map(c => `<div class="ebf-cat">${c}</div>` + rest.filter(f => f[4] === c).map(opt).join("")).join("")
     : `<button class="dd-opt ebf-more" data-act="eb-fam-more">글씨체 더 보기 (${rest.length})</button>`);
@@ -1359,7 +1385,9 @@ function edParas(text) {
 }
 async function ebExport() {
   const t = EB.book.title, name = (t.replace(/[\\/:*?"<>|]+/g, " ").trim() || "문서") + ".txt";
-  const blob = new Blob(["﻿" + t + "\n\n" + EB.paras.join("\n\n") + "\n"], { type: "text/plain;charset=utf-8" });
+  const txt = "﻿" + t + "\n\n" + EB.paras.join("\n\n") + "\n";
+  if (NATIVE) { try { await nativeSave(name, txt); } catch (e) { toast("내보내지 못했어요"); } return; }
+  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
   const file = new File([blob], name, { type: "text/plain" });
   if (isMobile() && navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: t }); return; } catch (e) { if (e.name === "AbortError") return; }
@@ -2063,10 +2091,15 @@ function rdCount() {   // 나머지 묶음의 쪽 수를 틈틈이 셈
   };
   setTimeout(() => idle(step), 500);
 }
+let rdFamOk = "";
 function rdFonts() {   // 글꼴이 늦게 도착하면 줄 길이가 바뀌므로 한 번 더 나눔
-  const nm = (ebFam()[2].match(/"([^"]+)"/) || [])[1], q = `400 20px "${nm}"`;
-  if (!nm || !document.fonts || document.fonts.check(q)) return;
-  document.fonts.load(q).then(() => { if (EB.mode === "read" && RD.art && RD.art.isConnected) { RD.cnt = {}; rdLayout(); } }).catch(() => {});
+  const f = ebFam(); if (rdFamOk === f[0] || !document.fonts) return;
+  const names = f[2].match(/"[^"]+"/g) || [];
+  loadEbFam(f).then(() => Promise.all(names.map(n => document.fonts.load(`400 20px ${n}`, "a가")))).then(l => {
+    if (ebFam() !== f || rdFamOk === f[0]) return;
+    rdFamOk = f[0];
+    if (l.some(x => x.length) && EB.mode === "read" && RD.art && RD.art.isConnected) { RD.cnt = {}; rdLayout(); }
+  }).catch(() => {});
 }
 /* 쪽 넘기기 */
 function rdFlip(d) {   // 손으로 넘김. 듣는 중이면 넘긴 쪽부터 이어서 읽음
@@ -2623,7 +2656,7 @@ const Backup = (function () {
   function state() {
     const el = $("#bkState"); if (!el) return;
     const c = count(), d = daysAgo(Number(localStorage.getItem(KEY_LAST)) || 0);
-    const where = standalone ? "홈 화면 앱" : isIOS ? "사파리(홈 화면에 추가 안 함 — 7일 동안 안 열면 지워질 수 있어요)" : "브라우저";
+    const where = NATIVE ? "앱" : standalone ? "홈 화면 앱" : isIOS ? "사파리(홈 화면에 추가 안 함 — 7일 동안 안 열면 지워질 수 있어요)" : "브라우저";
     el.innerHTML = `지금 기록: 단어장 ${c.wb} · 복습 ${c.srs} · 아는 단어 표시 ${c.known}<br>저장 위치: ${where}` +
       (persisted === true ? " · 보존 요청 허용됨" : "") +
       `<br>마지막 내보내기: ${d === null ? "아직 없음" : d === 0 ? "오늘" : d + "일 전"}` +
@@ -2631,11 +2664,13 @@ const Backup = (function () {
   }
   async function exportFile() {
     const data = {}; keys().forEach(k => data[k] = localStorage.getItem(k));
-    const blob = new Blob([JSON.stringify({ app: "vocab-aha", v: 1, at: new Date().toISOString(), data })], { type: "application/json" });
+    const json = JSON.stringify({ app: "vocab-aha", v: 1, at: new Date().toISOString(), data });
+    const blob = new Blob([json], { type: "application/json" });
     const d = new Date(), name = `단서_기록_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
     const file = new File([blob], name, { type: "application/json" });
     try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); }
+      if (NATIVE) { if (!await nativeSave(name, json)) return; }
+      else if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); }
       else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; ($("#settings") || document.body).appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
       localStorage.setItem(KEY_LAST, String(Date.now())); toast("기록 파일을 만들었어요. 파일 앱이나 메일에 보관해 두세요"); state(); hideBanner(true);
     } catch (e) { if (e && e.name !== "AbortError") toast("내보내기에 실패했어요"); }
@@ -2672,7 +2707,7 @@ const Backup = (function () {
     if (Date.now() - hid < 7 * 864e5) return;
     const c = count(), have = c.wb + c.srs + c.known;
     let msg = "";
-    if (isIOS && !standalone) msg = `<div><b>아이폰 사파리는 7일 동안 열지 않으면 학습 기록을 지울 수 있어요.</b> 공유 버튼 → <b>홈 화면에 추가</b>로 앱처럼 쓰면 안전해요.` + (have ? ` 홈 화면 앱은 기록이 따로라서, 먼저 설정에서 <b>기록 내보내기</b> 후 앱에서 <b>가져오기</b> 하세요.` : "") + `</div>`;
+    if (isIOS && !standalone && !NATIVE) msg = `<div><b>아이폰 사파리는 7일 동안 열지 않으면 학습 기록을 지울 수 있어요.</b> 공유 버튼 → <b>홈 화면에 추가</b>로 앱처럼 쓰면 안전해요.` + (have ? ` 홈 화면 앱은 기록이 따로라서, 먼저 설정에서 <b>기록 내보내기</b> 후 앱에서 <b>가져오기</b> 하세요.` : "") + `</div>`;
     else if (have >= 20) { const d = daysAgo(Number(localStorage.getItem(KEY_LAST)) || 0); if (d === null || d >= 30) msg = `<div>기록이 이 기기에만 저장돼 있어요. 설정에서 <b>기록 내보내기</b>로 한 번 보관해 두세요.</div>`; }
     if (!msg) return;
     el.innerHTML = msg + `<button class="x" data-act="bkBannerX" title="닫기">${ic("x")}</button>`; el.hidden = false;
@@ -2701,6 +2736,11 @@ function goBack() {
   while (TAB_HIST.length) { const t = TAB_HIST.pop(); if (t !== S.tab) { setTab(t, true); return true; } }
   if (S.tab !== "home") { setTab("home", true); return true; }
   return false;
+}
+if (NATIVE) {   // 스토어 앱: 안드로이드 뒤로 가기 단추, 앱 안 문서는 같은 창에서 열기
+  document.querySelectorAll('a[target][href$=".html"]').forEach(a => a.removeAttribute("target"));
+  const App = Capacitor.Plugins.App;
+  if (App) App.addListener("backButton", () => { if ($("#stModal")) ST.closeModal(); else if (!goBack()) App.exitApp(); });
 }
 (function () {
   let g = null;

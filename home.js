@@ -398,8 +398,8 @@ const Home = (function () {
     return `<div class="hd-plan">
       ${inSettings ? "" : `<b>매일 언제 할까요?</b><p class="hd-note">시간을 정해 두면 잊지 않고 하기 쉬워요. 밤 10시 이후는 잠을 방해할 수 있어 넣지 않았어요.</p>`}
       <div class="hd-opt">${PLAN_T.map(t => `<button class="chip ${sel === t ? "on" : ""}" data-h="plan" data-v="${t}">${fmtT(t)}</button>`).join("")}</div>
-      ${sel ? `<p class="hd-note">매일 <b>${fmtT(sel)}</b>에 하기로 했어요. <a class="btn sm" href="data/ics/aha-${sel}.ics" target="_blank" rel="noopener">${ic("bell")}캘린더에 매일 알림 넣기</a></p>
-        <p class="hd-note">아이폰: 열리면 <b>추가</b>를 누르세요. 알림을 끄려면 캘린더에서 그 일정을 지우면 돼요.</p>` : ""}
+      ${sel ? `<p class="hd-note">매일 <b>${fmtT(sel)}</b>에 하기로 했어요. ${NATIVE ? "" : `<a class="btn sm" href="data/ics/aha-${sel}.ics" target="_blank" rel="noopener">${ic("bell")}캘린더에 매일 알림 넣기</a>`}</p>
+        ${NATIVE ? "" : `<p class="hd-note">아이폰: 열리면 <b>추가</b>를 누르세요. 알림을 끄려면 캘린더에서 그 일정을 지우면 돼요.</p>`}` : ""}
       ${inSettings ? (sel ? `<button class="linkbtn" data-h="plan" data-v="">시간 정하지 않기</button>` : "") : `<button class="linkbtn" data-h="t-ask" data-v="plan">${sel ? "닫기" : "나중에"}</button>`}
     </div>`;
   }
@@ -558,7 +558,7 @@ const Home = (function () {
      - 이미 기록이 있는 사용자는 튜토리얼 없이 "기록 N단어 그대로 옮겼어요" 안내만
      - 요청(홈 화면에 추가 / 기록 가져오기)은 한 번에 하나, '나중에' 누르면 7일 동안 안 물음 */
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const standalone = () => !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
+  const standalone = () => NATIVE || !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
   const hasRecords = () => Object.keys(srs).length > 0 || Object.keys(wb).length > 0 || Object.keys(H.hist).length > 0;
   function needTut() {
     if (H.tut) return false;
@@ -754,6 +754,7 @@ const Home = (function () {
       const rows = [];
       if (nm) rows.push(["miss", "틀린 단어", `최근에 틀린 단어 ${nm}개`]);
       if (nb) rows.push(["book", "책에서 담은 단어", `책 속 문장 빈칸 · ${nb}개`]);
+      rows.push(["clue", "단서로 맞히기", `뜻과 어원을 보고 단어 떠올리기 · ${CN}문제`]);
       rows.push(["lv", "내 수준 단어", `${lvT()} · ${N}문제`]);
       const line = (s, v, t, m) => `<button data-q="go" data-s="${s}" data-v="${v || ""}"><span><b>${t}</b>${m ? ` <small>${m}</small>` : ""}</span>${ic("next")}</button>`;
       return `<h2 class="pq-h">무엇을 연습할까요?</h2>
@@ -782,7 +783,22 @@ const Home = (function () {
       const ch = shuffle([w, ...clozePool(w, sent, pick3(w))]);
       return { w, type: "cloze", book: 1, sent, form: f.form, ex: [x.ctx, ""], bt: x.bt || "", choices: ch, ans: ch.indexOf(w) };
     }
+    /* 단서로 맞히기: 뜻과 문장 → 단어 속에 든 뜻 → 첫 글자 → 글자 맞추기 (2026-12-25)
+       - 자료 data/clue.js(쉬운 단어 100개). 안 풀어 본 단어 먼저, 그중에서도 이미 만난 단어 먼저. 다 풀면 오래된 것부터 다시
+       - '한 글자 보기'로 맞힌 단어는 틀린 단어 모음에서 빼지 않음. 다른 기록 규칙은 연습 퀴즈와 같음 */
+    const CN = 8, CK = "vocab.clue.v1";
+    let CX = null;
+    const cx = w => CX.get(w);
+    const CW = "abcdefghijklmnopqrstuvwxyz";
+    const clueNew = w => ({ w, type: "clue", n: 1, typed: "", msg: "", hn: 0 });
+    async function clueBuild() {
+      await loadScript("data/clue.js");
+      CX = CX || new Map(VOCAB.clue.map(([w, ko, sent, tr, parts, kin, alt, aha]) => [w, { w, ko, sent, tr, parts, kin: kin.split(" · "), alt: alt.split(",").filter(Boolean), aha }]));
+      const seen = local.get(CK, {}), met = w => srs[w] || wb[w] || M[w] ? 0 : 1;
+      return shuffle(shuffle([...CX.keys()].filter(w => MAP.get(w) && !knownW(w))).sort((a, b) => (seen[a] || 0) - (seen[b] || 0) || met(a) - met(b)).slice(0, CN)).map(clueNew);
+    }
     async function build(src, arg) {
+      if (src === "clue") return clueBuild();
       if (src === "gap") {
         const es = shuffle(ENTRIES.filter(e => BASIC.has(e.w) && gapSet(e.w) && e.lite)).slice(0, N + 4);
         await new Promise(r => { if (!needDetail(es, r)) r(); });
@@ -801,7 +817,7 @@ const Home = (function () {
     function start(src, arg) {
       const my = ++seq;
       Object.assign(Z, { mode: "load", src, arg: arg || null, again: false, away: false }); draw();
-      build(src, arg).then(qs => { if (my !== seq || Z.mode !== "load") return; run(qs.filter(q => q.choices.length === 4 && q.choices.every(Boolean)), false); })
+      build(src, arg).then(qs => { if (my !== seq || Z.mode !== "load") return; run(qs.filter(q => q.type === "clue" || q.choices.length === 4 && q.choices.every(Boolean)), false); })
         .catch(() => { if (my === seq) { Z.mode = "pick"; draw(); toast("문제를 만들지 못했어요. 인터넷 연결을 확인해 주세요"); } });
     }
     function run(qs, again) {
@@ -810,7 +826,7 @@ const Home = (function () {
       window.scrollTo(0, 0); draw();
     }
     // 틀린 문제를 다시: 보기 순서만 섞음
-    const reshuffle = q => { const o = shuffle(q.choices.map((c, i) => i)); return { ...q, choices: o.map(i => q.choices[i]), ws: q.ws && o.map(i => q.ws[i]), ans: o.indexOf(q.ans) }; };
+    const reshuffle = q => { if (q.type === "clue") return clueNew(q.w); const o = shuffle(q.choices.map((c, i) => i)); return { ...q, choices: o.map(i => q.choices[i]), ws: q.ws && o.map(i => q.ws[i]), ans: o.indexOf(q.ans) }; };
 
     function answer(kind, picked) {
       if (Z.mode !== "q" || Z.res) return;
@@ -820,7 +836,7 @@ const Home = (function () {
       else {
         const o = { q, ok: kind === "ok", to: "" };
         if (!q.gap) {
-          if (o.ok) missHit(w);
+          if (o.ok) { if (!q.hn) missHit(w); }
           else {
             const m = M[w], done = m && m.q === today();
             missAdd(w);
@@ -829,6 +845,7 @@ const Home = (function () {
           }
         }
         Z.out.push(o);
+        if (q.type === "clue") { const seen = local.get(CK, {}); seen[w] = Date.now(); local.set(CK, seen); }
       }
       window.scrollTo(0, 0); draw();
     }
@@ -839,11 +856,80 @@ const Home = (function () {
       window.scrollTo(0, 0); draw();
     }
 
+    /* 단서로 맞히기: 답 확인과 글자 칸 */
+    const cur = () => Z.qs[Z.i];
+    function dist(a, b) { const d = [...Array(a.length + 1).keys()]; for (let j = 1; j <= b.length; j++) { let p = d[0]; d[0] = j; for (let i = 1; i <= a.length; i++) { const t = d[i]; d[i] = Math.min(d[i] + 1, d[i - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = t; } } return d[a.length]; }
+    function clueCheck(text) {
+      const q = cur(), x = cx(q.w), t = text.trim().toLowerCase(); q.typed = text; if (!t) return;
+      if (t === x.w) return answer("ok", null);
+      const stem = t.replace(/(ing|ed|es|s)$/, "");
+      if (x.alt.includes(t) || x.alt.includes(stem)) {
+        q.typed = "";
+        if (q.n < 3) { q.n = 3; q.msg = `'${t}'도 뜻이 통해요. ${x.w[0]}로 시작하는 다른 단어예요`; } else q.msg = `'${t}'도 뜻이 통해요. 여기서는 ${x.w.length}글자예요`;
+      } else if (stem === x.w || t.replace(/(ing|ed|es|d|s)$/, "e") === x.w) q.msg = "거의 맞았어요. 끝을 떼고 기본형으로 써 보세요";
+      else if (dist(t, x.w) <= (x.w.length > 7 ? 2 : 1)) q.msg = "거의 맞았어요. 철자만 다시 보세요";
+      else { q.typed = ""; q.msg = q.n < 3 ? "그 단어는 아니에요. 단서를 하나 더 열어 볼까요?" : "그 단어는 아니에요. 글자 맞추기로 풀어도 돼요"; }
+      draw(); const i = $("#cqIn"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    }
+    // sl[자리] = 글자판 번호, lk = 굳은 자리
+    function clueTiles() {
+      const q = cur(), w = q.w, ex = shuffle([..."aeiourstlncmpd"].filter(c => !w.includes(c))).slice(0, 2);
+      q.had = q.n; q.n = 4; q.msg = "";
+      do q.ti = shuffle([...w, ...ex]); while (q.ti.join("").includes(w));
+      q.sl = Array(w.length).fill(null); q.lk = q.sl.map((_, i) => !i); q.sl[0] = q.ti.indexOf(w[0]); q.nw = -1;
+      draw(); const e = $(".cq-end"); if (e) e.scrollIntoView({ block: "end" });
+    }
+    function cluePut() {
+      const q = cur();
+      if (q.sl.every(t => t != null)) {
+        const t = q.sl.map(k => q.ti[k]); if (t.join("") === q.w) return answer("ok", null);
+        let k = 0; while (t[k] === q.w[k]) k++;      // 앞에서부터 맞은 데까지는 남김
+        q.sl = q.sl.map((v, i) => { if (i < k) q.lk[i] = true; return i < k || q.lk[i] ? v : null; });
+        q.msg = `앞의 ${k}글자는 맞아요. 그다음부터 다시 해 보세요`;
+      }
+      draw();
+    }
+    function clueTile(i) { const q = cur(), at = q.sl.indexOf(null); if (q.sl.includes(i) || at < 0) return; q.sl[at] = i; q.msg = ""; q.nw = -1; cluePut(); }
+    function clueDel() { const q = cur(); for (let i = q.sl.length; i--;) if (q.sl[i] != null && !q.lk[i]) { q.sl[i] = null; break; } q.msg = ""; q.nw = -1; draw(); }
+    const canOne = q => q.lk.filter(v => !v).length > 2;     // 마지막 두 글자는 직접
+    function clueOne() {
+      const q = cur(); if (!canOne(q)) return;
+      const open = q.sl.map((t, i) => i).filter(i => !q.lk[i]), un = open.filter(i => q.sl[i] == null), at = shuffle((un.length ? un : open).slice())[0], c = q.w[at];
+      let k = q.ti.findIndex((t, j) => t === c && !q.sl.includes(j));
+      if (k < 0) { const from = open.find(i => q.sl[i] != null && q.ti[q.sl[i]] === c); k = q.sl[from]; q.sl[from] = null; }
+      q.sl[at] = k; q.lk[at] = true; q.hn++; q.nw = at; q.msg = canOne(q) ? "" : "남은 두 글자는 직접 채워 보세요"; cluePut();
+    }
+    const cluePc = x => `<div class="cq-pc">${x.parts.split(" + ").map(esc).join("<i>+</i>")}</div>`;
+    function clueHtmlQ(q, top) {
+      const x = cx(q.w), four = q.n === 4, card = (t, h) => `<section class="hd-card cq"><small>${t}</small>${h}</section>`;
+      const c = [card("뜻과 문장", `<div class="cq-ko">${esc(x.ko)}</div><div class="cq-sent" lang="en">${esc(x.sent)}</div><div class="cq-tr">${esc(x.tr)}</div>`)];
+      if ((four ? q.had : q.n) > 1) c.push(card("단어 속에 든 뜻", cluePc(x) + `<div class="cq-kin">같은 조각이 든 단어${x.kin.map(k => { const s = k.indexOf(" "); return `<div><b lang="en">${esc(k.slice(0, s))}</b><span>${esc(k.slice(s + 1))}</span></div>`; }).join("")}</div>`));
+      if (q.n === 3) c.push(card("첫 글자와 글자 수", `<div class="cq-let" aria-label="${x.w[0]}로 시작하는 ${x.w.length}글자">${x.w[0]} ${"_ ".repeat(x.w.length - 1).trim()}</div>`));
+      if (four) c.push(card("글자를 눌러 채우세요", `<div class="cq-sl" lang="en">${[...x.w].map((_, i) => `<i class="${q.sl[i] != null ? "on" : ""} ${q.lk[i] ? "fix" : ""} ${q.nw === i ? "pop" : ""}">${q.sl[i] != null ? q.ti[q.sl[i]] : ""}</i>`).join("")}</div>`));
+      const msg = `<div class="cq-msg" role="status">${esc(q.msg)}</div>`;
+      return `<div class="hq pq">${top}<div class="hq-lab cq-lab">${Z.i || Z.again || q.n > 1 ? "어떤 단어일까요?" : "떠오르면 쓰고, 모르면 단서를 더 열어 보세요"}</div>${c.join("")}
+        ${four ? `<div class="cq-ti" lang="en">${q.ti.map((l, i) => `<button data-q="tile" data-i="${i}" ${q.sl.includes(i) ? "disabled" : ""}>${l}</button>`).join("")}</div>${msg}
+          <div class="cq-two"><button data-q="one" ${canOne(q) ? "" : "disabled"}>한 글자 보기</button><button data-q="del" ${q.sl.some((t, i) => t != null && !q.lk[i]) ? "" : "disabled"}>지우기</button></div>`
+        : `<form class="hq-type" data-q-form="1"><input id="cqIn" lang="en" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="영어로 쓰기" aria-label="영어로 쓰기" value="${esc(q.typed)}"><button class="btn">확인</button></form>${msg}
+          <div class="cq-two">${q.n < 3 ? `<button data-q="clue">단서 하나 더</button>` : ""}<button data-q="tiles">글자 맞추기</button></div>`}
+        <div class="hq-two cq-end"><button class="hq-idk" data-q="idk">몰라요</button></div></div>`;
+    }
+    function clueHtmlA(q, top) {
+      const x = cx(q.w), ok = Z.res === "ok";
+      const how = !ok ? "" : q.n === 4 ? (q.hn ? `글자 ${q.hn}개를 보고 완성했어요` : "글자를 맞춰 완성했어요") : ["", "첫 단서", "두 번째 단서", "세 번째 단서"][q.n] + "에서 떠올렸어요";
+      return `<div class="hq pq">${top}<div class="hq-res" role="status">${ok ? `<div class="hq-verdict ok">${ic("check")}맞았어요</div>` : `<div class="hq-verdict idk">괜찮아요. 지금 알면 돼요</div>`}
+        <div class="w" lang="en">${esc(x.w)}</div><div class="m"><span>${esc(x.ko)}</span>${sayBtn(x.w)}</div>${how ? `<div class="hq-yours">${how}</div>` : ""}</div>
+        <section class="hd-card hq-story" data-ctx="">${cluePc(x)}<p>${esc(x.aha)}</p>
+          <div class="hq-ex cq-ex"><p><span lang="en">${rich(x.sent.replace("_____", x.w), x.w)}</span><small>${esc(x.tr)}</small></p>${sayBtn(x.sent.replace("_____", x.w), "예문 듣기")}</div>
+          <button class="linkbtn" data-q="detail" data-w="${esc(x.w)}">자세히 보기${ic("next")}</button></section></div>` + foot(`<button data-q="next">다음</button>`);
+    }
+
     /* 화면 */
     const data = q => { const d = hd(q.w) || {}; return { ...d, q: qOf(q.w) || "", pos: posOf(q.w) || "", ex: q.type === "cloze" ? [q.ex] : d.ex || [] }; };
     const bar = right => qTop(Math.round((Z.i + (Z.res ? 1 : 0)) / Z.qs.length * 100), right, "x").replace("data-h", "data-q");
     function qHtml() {
       const q = Z.qs[Z.i], top = bar(`${Z.again ? "한 번 더 " : ""}${Z.i + 1} / ${Z.qs.length}`);
+      if (q.type === "clue") return Z.res ? clueHtmlA(q, top) : clueHtmlQ(q, top);
       if (!Z.res) return `<div class="hq pq">${top}
         ${q.type === "mean" ? `<div class="hq-lab">뜻 고르기</div>${promptHtml(q, data(q))}`
           : `<div class="hq-lab">${q.book ? "책 속 문장" : "빈칸 채우기"}${q.form && q.form.toLowerCase() !== q.w ? " · 기본형으로 골라요" : ""}</div>
@@ -865,7 +951,7 @@ const Home = (function () {
       const note = [uh ? `배우던 단어 ${uh}개는 내일 홈에 다시 나와요.` : "", uw ? `처음 보는 단어 ${uw}개는 단어장에 담았어요.` : ""].filter(Boolean).join("<br>");
       return `<div class="hd hd-done pq"><h2>${n}개 중 ${ok}개<br>맞혔어요</h2>
         ${bad.length ? `<p class="hd-stat">다시 볼 단어 ${bad.length}개</p><div class="pq-list">${bad.map(o => `<button data-q="detail" data-w="${esc(o.q.w)}"><span><b lang="en">${esc(o.q.w)}</b><span class="m">${esc(qOf(o.q.w))}</span></span>${ic("next")}</button>`).join("")}</div>` : `<p class="hd-stat">${miss.length ? "틀린 단어도 다시 풀어 모두 맞혔어요." : "모두 알고 있어요."}</p>`}${note ? `<p class="hd-note">${note}</p>` : ""}</div>`
-        + foot(`<button class="g" data-q="end">끝내기</button>${bad.length ? `<button class="wide" data-q="again">틀린 것만 다시</button>` : `<button class="wide" data-q="new">${Z.src === "lv" || Z.src === "gap" ? N + "개 더" : "한 번 더"}</button>`}`);
+        + foot(`<button class="g" data-q="end">끝내기</button>${bad.length ? `<button class="wide" data-q="again">틀린 것만 다시</button>` : `<button class="wide" data-q="new">${Z.src === "clue" ? CN + "개 더" : Z.src === "lv" || Z.src === "gap" ? N + "개 더" : "한 번 더"}</button>`}`);
     }
     function draw() {
       const box = el(); if (!box) return;
@@ -879,16 +965,28 @@ const Home = (function () {
     }
     function back() { if (Z.mode === "pick") return false; Z.mode = "pick"; seq++; draw(); window.scrollTo(0, 0); return true; }
     function key(ev) {
+      if (Z.mode === "q" && !Z.res && cur().type === "clue") {
+        const q = cur(); if (q.n !== 4 || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+        if (/^[a-z]$/i.test(ev.key)) { const i = q.ti.findIndex((c, k) => c === ev.key.toLowerCase() && !q.sl.includes(k)); if (i >= 0) clueTile(i); }
+        else if (ev.key === "Backspace") clueDel();
+        return;
+      }
       if (Z.mode === "q" && !Z.res && /^[1-4]$/.test(ev.key)) { const i = +ev.key - 1; answer(i === Z.qs[Z.i].ans ? "ok" : "no", i); }
-      else if (Z.mode === "q" && Z.res && ev.key === "Enter" && !(ev.target.closest && ev.target.closest("button"))) next();
+      else if (Z.mode === "q" && Z.res && ev.key === "Enter" && !ev.repeat && !(ev.target.closest && ev.target.closest("button"))) next();
     }
     document.addEventListener("click", ev => {
       const b = ev.target.closest("[data-q]"); if (!b || !b.closest("#view-quiz")) return;
       const a = b.dataset.q;
+      if ($("#cqIn") && Z.mode === "q" && !Z.res) cur().typed = $("#cqIn").value;
       if (a === "go") start(b.dataset.s, b.dataset.v);
       else if (a === "more") setTimeout(() => { const d = $(".pq-more"); Z.more = !!(d && d.open); }, 0);
       else if (a === "pick") { const i = +b.dataset.i; answer(i === Z.qs[Z.i].ans ? "ok" : "no", i); }
       else if (a === "idk") answer("idk", null);
+      else if (a === "clue") { cur().n++; cur().msg = ""; draw(); }
+      else if (a === "tiles") clueTiles();
+      else if (a === "tile") clueTile(+b.dataset.i);
+      else if (a === "del") clueDel();
+      else if (a === "one") clueOne();
       else if (a === "hint") { Z.hint = true; draw(); }
       else if (a === "next") next();
       else if (a === "x" || a === "end") back();
@@ -896,6 +994,7 @@ const Home = (function () {
       else if (a === "new") start(Z.src, Z.arg);
       else if (a === "detail") { Z.away = true; document.body.classList.remove("hq-on"); openFromQ("quiz", b.dataset.w); }
     }, true);
+    document.addEventListener("submit", ev => { if (ev.target.dataset && ev.target.dataset.qForm) { ev.preventDefault(); if (Z.mode === "q" && !Z.res) clueCheck($("#cqIn").value); } });
     return { open, start, back, key, state: () => Z, miss: () => M };
   })();
 

@@ -271,7 +271,7 @@ const ST = {
   popHtml(e) {
     const d = e && e.detail; if (!d) return "";
     const ms = (d.senses || []).find(s => s.main) || (d.senses || [])[0];
-    return `${d.aha ? `<div class="pop-aha" data-ctx=""><b>아하!</b> ${rich(ahaCut(d.aha)[0], e.w)}</div>` : ""}
+    return `${d.aha ? `<div class="pop-aha" data-ctx=""><b>단서</b> ${rich(ahaCut(d.aha)[0], e.w)}</div>` : ""}
       ${ms && ms.feel ? `<div class="pop-feel" data-ctx=""><b>주로</b> ${rich(ms.feel, e.w)}</div>` : ""}
       ${d.parts || d.ety ? `<details class="pop-ety"><summary>어근·어원</summary>
         ${d.parts ? `<div class="pop-parts">${d.parts.map(([a, b]) => `<span><b>${esc(a)}</b> ${esc(b)}</span>`).join("")}</div>` : ""}

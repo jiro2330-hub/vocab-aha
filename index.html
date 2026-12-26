@@ -682,6 +682,18 @@ body.hq-on header,body.hq-on .bottom-nav,body.hq-on[data-tab] .prac-switch{displ
 .pq-list .m{display:block;color:var(--sub);font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pq .hq-res .w{margin-top:10px}.pq .hq-prompt{margin:30px 0 32px}.pq .hq-res{padding-top:8px}
 .pq-hint{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;font-size:.75rem;min-height:44px;padding:0 12px;cursor:pointer}
+/* 단서로 맞히기 */
+.hq-lab.cq-lab{margin:10px 0 14px}.hd-card.cq{padding:16px 20px}.cq>small{display:block;color:var(--accent);font-weight:600;font-size:.65625rem;margin-bottom:4px}
+.cq-ko{font-size:1.0625rem;font-weight:700;letter-spacing:-.01em;word-break:keep-all}.cq-sent{font-size:.875rem;font-weight:600;line-height:1.5;margin-top:6px}.cq-tr{color:var(--sub);font-size:.71875rem;margin-top:2px;word-break:keep-all}
+.cq-pc{font-size:1.25rem;font-weight:700;letter-spacing:-.02em;line-height:1.35;word-break:keep-all}.cq-pc i{font-style:normal;font-weight:400;color:var(--accent);margin:0 .3em}.hq-story .cq-pc{margin-bottom:8px}
+.cq-kin{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;color:var(--sub);font-size:.71875rem}.cq-kin div{display:flex;gap:10px;font-size:.78125rem;margin-top:3px}.cq-kin b{color:var(--ink);font-weight:600;min-width:7em}
+.cq-let{font-size:1.125rem;font-weight:600;letter-spacing:.16em}
+.cq-sl{display:flex;gap:5px;margin-top:4px}.cq-sl i{flex:1;max-width:38px;height:44px;display:grid;place-items:center;font-style:normal;font-size:1.0625rem;font-weight:700;border-bottom:2.5px solid var(--line)}.cq-sl i.on{border-color:var(--accent)}.cq-sl i.fix{color:var(--accent)}
+.cq-sl .pop{animation:cqpop .3s ease-out}@keyframes cqpop{from{transform:scale(.4);opacity:0}}@media(prefers-reduced-motion:reduce){.cq-sl .pop{animation:none}}
+.cq-ti{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:16px 0 0}.cq-ti button{width:52px;height:52px;border:0;border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:1rem;font-weight:600;cursor:pointer}.cq-ti button:disabled{opacity:.25}
+.cq-msg{min-height:1.6em;margin:8px 4px 4px;color:var(--accent);font-weight:600;font-size:.71875rem;text-align:center;word-break:keep-all}
+.cq-two{display:flex;gap:8px}.cq-two button{flex:1;border:0;border-radius:var(--r);min-height:52px;background:var(--mute);color:var(--ink);font:inherit;font-size:.8125rem;font-weight:600;cursor:pointer}.cq-two button:disabled{opacity:.45}
+.cq-ex{display:flex;align-items:center;gap:6px}.cq-ex p{flex:1;min-width:0}
 .pq-book{margin:14px 2px 0;color:var(--sub);font-size:.71875rem;text-align:center}
 body.hq-on main{padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:calc(110px + var(--sab))}
 .hq-top{display:flex;align-items:center;gap:12px;min-height:44px}
@@ -929,8 +941,8 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
 .d-full,.d-aha,.d-also,.aha-text>span{overflow-wrap:anywhere}
 .d-full{font-size:.75rem;line-height:1.75;color:var(--sub);margin:2px 0 8px}.d-full p{margin:0 0 10px}.d-full .ety,.d-full .nuance{font-size:.75rem;line-height:1.8;color:var(--ink)}
 .d-also{margin:6px 0 2px;font-size:.8125rem;line-height:1.6}.d-also b{display:block;font-size:.6875rem;font-weight:400;color:var(--sub)}.d-also span:not(:last-child)::after{content:" / ";color:var(--sub)}
-.d-aha{margin:0;font-size:.875rem;line-height:1.75}.scene+.d-aha{margin-top:14px}.d-aha .more-txt,.aha-text .more-txt{display:block}
-.d-pre{margin:0 0 14px}.d-sim{margin:0}.d-sim>div{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.d-sim>div:first-child{border:0;padding-top:0}.d-sim dt{flex:0 0 38%;font-size:.8125rem;font-weight:600;overflow-wrap:anywhere}.d-sim dd{margin:0;flex:1;font-size:.75rem;line-height:1.6;color:var(--sub);word-break:keep-all}
+.d-aha{margin:0;font-size:.875rem;line-height:1.75}.scene+.d-aha,.scene+.parts{margin-top:14px}.aha-card .parts{margin-bottom:14px}.d-aha .more-txt,.aha-text .more-txt{display:block}
+.d-pre{margin:0 0 14px}.d-sim{margin:0}.d-sim>div{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.d-sim>div:first-child{border:0;padding-top:0}.d-sim dt{flex:0 0 auto;width:min-content;min-width:38%;max-width:62%;font-size:.8125rem;font-weight:600;overflow-wrap:break-word}.d-sim dd{margin:0;flex:1;font-size:.75rem;line-height:1.6;color:var(--sub);word-break:keep-all}
 .syn{font-size:.75rem;line-height:1.8;margin:6px 0 0}.syn small{color:var(--sub);font-size:.6875rem;margin-right:4px}
 .reader p,.d-aha,.aha-text > span,.feel > span,.nuance,.ety,.ex .en,.ex .ko-tr,.endefs li,.pop-ex,.pop-ctx{text-align:left}
 .look-new.just .reader p:not(.hd):not(.kop){text-align:justify}
@@ -948,6 +960,7 @@ body.rd-full>header,body.rd-full .bottom-nav{display:none!important}
 .tu-rg{display:grid;gap:12px;padding:16px 18px}.tu-rg>div{display:flex;align-items:center;gap:16px;animation:rgIn .45s both}.tu-rg b{display:block;font-size:.875rem}.tu-rg small{color:var(--sub);font-size:.71875rem}
 @keyframes rgIn{from{opacity:0;transform:translateY(8px)}}@media(prefers-reduced-motion:reduce){.tu-rg>div{animation:none}}
 .tu-feat{list-style:none;padding:0;margin:14px 4px 16px;display:grid;gap:11px;font-size:.75rem;line-height:1.5}.tu-feat li{display:flex;gap:12px;align-items:center}.tu-feat .svgi{flex:none;width:21px;height:21px;color:var(--accent)}
+.set-links{display:flex;flex-wrap:wrap;gap:8px 16px}.set-links a{font-size:.65625rem;color:var(--sub)}
 /* 설정 창: 화면에 고정, 안에서만 스크롤. 열려 있는 동안 뒤 화면은 멈춤 */
 #settings{position:fixed;z-index:60;top:calc(60px + env(safe-area-inset-top,0px));right:16px;left:auto;bottom:auto;width:380px;max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px - env(safe-area-inset-top,0px));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:0 18px 20px;box-shadow:0 0 0 200vmax rgba(20,22,30,.4)}
 #settings>*{flex:none}
@@ -1052,7 +1065,9 @@ body[data-rdbg=night].rd-full #reader .sent.mk-sent,body[data-rdbg=night].rd-ful
       <details class="set-tip"><summary>이 앱 쓰는 법</summary><p>화면의 <b>영어 단어를 누르면 설명 창</b>이 떠요. 거기서 <b>단어장에 담기</b>를 누르면 저장되고, 담은 단어에는 밑줄이 생겨요.</p><p>단어 그림을 감싼 원은 복습할 때마다 한 칸씩 차요. <b>네 칸이 다 차면 외운 단어</b>예요.</p><p>자주 쓰는 영어 단어 20,000개가 들어 있어요.</p></details>
       <button class="btn sm" id="tutAgain" type="button">튜토리얼 다시 보기</button>
       <div class="muted" style="font-size:.65625rem" id="syncNote"></div>
-      <a href="credits.html" target="_blank" rel="noopener" style="font-size:.65625rem;color:var(--sub)">자료 출처·라이선스</a>
+      <div class="set-links"><a href="credits.html" target="_blank" rel="noopener">자료 출처·라이선스</a>
+      <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>
+      <a href="support.html" target="_blank" rel="noopener">도움말·문의</a></div>
     </div>
 
 <main>
@@ -1130,7 +1145,7 @@ addEventListener("load", () => setTimeout(() => {
 <script src="home.js"></script>
 <script>
 // 폰 설치용(PWA): GitHub Pages 등 일반 웹 주소에서만 오프라인 저장 기능을 켬
-if ("serviceWorker" in navigator && /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname)) {
+if (!window.Capacitor && "serviceWorker" in navigator && /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname)) {
   const T0 = Date.now(), hadCtl = !!navigator.serviceWorker.controller;
   addEventListener("load", () => navigator.serviceWorker.register("sw.js").then(reg => {
     // 홈 화면 앱은 껐다 켜도 새로 열리지 않고 이어질 때가 많아서, 다시 볼 때마다 새 버전 확인
