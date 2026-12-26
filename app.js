@@ -1720,7 +1720,7 @@ function addOpen() {
     <button class="low-row" data-r="shot"><b>사진 찍기</b><small>책, 문제지, 프린트</small></button>
     <button class="low-row" data-r="file"><b>파일 고르기</b><small>PDF, 워드(docx), EPUB, 앨범 사진</small></button>
     <button class="low-row" data-r="paste"><b>글 붙여넣기</b><small>복사한 영어 글</small></button>
-    <p class="muted cam-tip">카톡으로 받은 파일은 카톡에서 '파일에 저장'한 다음 파일 고르기에서 고르세요.</p></div>`);
+    <p class="muted cam-tip">${NATIVE && Capacitor.Plugins.DanseoShare ? "카톡 같은 다른 앱에서 파일을 열고 <b>공유 → 단서</b>를 눌러도 들어와요." : "카톡으로 받은 파일은 카톡에서 '파일에 저장'한 다음 파일 고르기에서 고르세요."}</p></div>`);
   box.addEventListener("click", ev => {
     const b = ev.target.closest("[data-r]"); if (!b && ev.target !== box) return; ev.stopPropagation(); ovClose("addBox");
     const r = b && b.dataset.r; if (r === "shot" || r === "file") camInput(r).click();
@@ -2797,6 +2797,67 @@ document.addEventListener("click", ev => { if (ev.target.closest("#tutAgain")) {
     if (!p.contains(t) || (p.scrollHeight <= p.clientHeight + 1 && t.type !== "range")) ev.preventDefault();
   }, { passive: false });
 })();
+
+/* 다른 앱에서 '공유'로 넣기 (2026-12-26)
+   - 스토어 앱(안드로이드): DanseoSharePlugin이 받아 둔 파일·글을 꺼냄
+   - 안드로이드 크롬에 설치한 웹 앱: manifest의 share_target → sw.js가 'aha-share' 저장칸에 담고 ?shared=1로 엶
+   - 아이폰은 스토어 앱의 공유 확장에서 같은 receive()를 쓰면 됨 */
+const SHARE = {
+  q: Promise.resolve(),
+  EXT: { "application/pdf": "pdf", "application/epub+zip": "epub", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx", "text/plain": "txt", "text/html": "html", "text/markdown": "md" },
+  file(blob, name, type) {   // 이름에 확장자가 없으면 파일 종류로 붙임(카톡·드라이브 등에서 가끔 빠짐)
+    name = (name || "").trim() || "공유한 파일"; type = (type || "").split(";")[0].trim().toLowerCase();
+    if (!/\.(pdf|epub|docx|txt|html?|md|png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(name) && (this.EXT[type] || /^image\//.test(type))) name += "." + (this.EXT[type] || type.slice(6).replace("jpeg", "jpg"));
+    return new File([blob], name, { type });
+  },
+  receive(o) { return this.q = this.q.then(() => this.run(o)).catch(e => { EB.busy = ""; toast("공유한 것을 넣지 못했어요: " + ((e && e.message) || e)); }); },
+  leave() {   // 읽던 책·열린 창을 정리하고 서재로
+    if (POP) closePop(); $("#settings").classList.remove("on"); TTS.stop();
+    if ($("#stModal")) ST.closeModal(); ST.mode = null;
+    ["addBox", "pdfBox"].forEach(id => { const x = document.querySelector(`#${id} [data-r='']`); if (x) x.click(); });
+    if (EB.mode === "pdf") PV.close();
+    Object.assign(EB, { mode: "lib", edit: false, from: null, addFrom: null, back: null }); RD.sheet = null; RD.menu = false;
+    document.body.classList.remove("rd-full");
+  },
+  async run({ files = [], text = "", title = "", failed = 0 }) {
+    text = text.trim();
+    if (!files.length && !text) { toast(failed ? "공유한 파일을 읽지 못했어요. 파일 앱에 저장한 다음 '파일 넣기'로 골라 주세요" : "공유한 내용이 비어 있어요"); return; }
+    if (!files.length) {
+      const w = text.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "").toLowerCase();
+      if (/^[a-z][a-z'-]*$/.test(w) && MAP.get(w)) { this.leave(); setTab("study"); select(w); return; }   // 영어 단어 하나면 바로 찾아 줌
+      if (/^https?:\/\/\S+$/.test(text)) { toast("주소만 왔어요. 그 화면에서 글을 복사해 '글 붙여넣기'로 넣어 주세요"); return; }
+    }
+    this.leave(); setTab("ebook"); if (!EB.libLoaded) await ebLib();
+    if (files.length) { if (failed) toast(`${failed}개는 읽지 못했어요`); await importFiles(files); return; }
+    EB.paste = true; renderEbook();
+    const t = $("#pasteText"), n = $("#pasteTitle"); if (t) t.value = text; if (n) n.value = title.trim().slice(0, 80);
+    toast("공유한 글이에요. 확인하고 'E북으로 저장'을 누르세요");
+  },
+  async native() {
+    const P = Capacitor.Plugins.DanseoShare; if (!P) return;
+    const { items } = await P.take();
+    for (const it of items || []) {
+      const files = []; let failed = it.failed || 0;
+      for (const f of it.files || []) {
+        try { const r = await fetch(Capacitor.convertFileSrc(f.path)); if (!r.ok) throw 0; files.push(this.file(await r.blob(), f.name, f.type)); } catch (e) { failed++; }
+        P.done({ path: f.path }).catch(() => {});
+      }
+      await this.receive({ files, text: it.text || "", title: it.title || "", failed });
+    }
+  },
+  async web() {
+    history.replaceState(null, "", location.pathname);
+    const c = await caches.open("aha-share"), m = await c.match("share-meta"); if (!m) return;
+    const o = await m.json(), files = [];
+    for (let i = 0; i < o.files.length; i++) { const r = await c.match("share-" + i); if (r) files.push(this.file(await r.blob(), o.files[i].name, o.files[i].type)); }
+    await caches.delete("aha-share");
+    await this.receive({ files, text: [o.text, o.url].filter(Boolean).join("\n"), title: o.title });
+  }
+};
+if (NATIVE && Capacitor.Plugins.DanseoShare) {
+  Capacitor.Plugins.DanseoShare.addListener("shared", () => SHARE.native().catch(() => {}));
+  addEventListener("load", () => SHARE.native().catch(() => {}));
+} else if (/[?&]shared=1/.test(location.search) && window.caches) addEventListener("load", () => SHARE.web().catch(() => {}));
 
 /* 책 배경에 맞춰 휴대폰 위쪽 상태 막대 색도 바꿈 */
 (function () {

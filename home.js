@@ -393,13 +393,41 @@ const Home = (function () {
   /* ---------- 공부 시간 정하기(실행 의도) + 캘린더 알림 ---------- */
   const PLAN_T = ["0700", "0730", "0800", "1230", "1800", "1900", "2000", "2100", "2130"];
   const fmtT = t => `${+t.slice(0, 2) < 12 ? "오전" : "오후"} ${((+t.slice(0, 2) + 11) % 12) + 1}:${t.slice(2)}`;
+  /* 스토어 앱의 학습 알림: 정한 시간에 폰이 알려 줌. 앞으로 14일치만 걸어 두고 앱을 열 때마다 다시 걺
+     → 오늘 이미 공부했으면 오늘 알림은 빠지고, 2주 동안 안 열면 알림도 저절로 멈춤(재촉하지 않기) */
+  const Remind = (() => {
+    const P = NATIVE ? Capacitor.Plugins.LocalNotifications : null, DAYS = 14, IDS = Array.from({ length: DAYS }, (_, i) => ({ id: 101 + i }));
+    let q = Promise.resolve();
+    async function run() {
+      await P.cancel({ notifications: IDS });
+      if (!H.remind || !H.plan) return;
+      const list = [], done = H.hist[today()] && H.hist[today()].fin;
+      for (let i = 0; i < DAYS; i++) {
+        const at = new Date(); at.setDate(at.getDate() + i); at.setHours(+H.plan.slice(0, 2), +H.plan.slice(2), 0, 0);
+        if (at <= new Date() || (done && dayKey(at.getTime()) === today())) continue;
+        list.push({ id: 101 + i, title: "단서", body: "오늘의 단어를 볼 시간이에요", schedule: { at, allowWhileIdle: true }, isExactNotification: false });
+      }
+      if (list.length) await P.schedule({ notifications: list });
+    }
+    const sync = () => { if (P) q = q.then(run).catch(() => {}); return q; };
+    async function toggle() {
+      if (!H.remind) {
+        let r = {}; try { r = await P.requestPermissions(); } catch (e) {}
+        if (r.display !== "granted") { toast("알림이 꺼져 있어요. 휴대폰 설정 → 애플리케이션 → 단서 → 알림에서 켜 주세요"); return; }
+      }
+      H.remind = !H.remind; save(); render(); sync();
+      toast(H.remind ? `매일 ${fmtT(H.plan)}쯤 알려 드릴게요` : "알림을 껐어요");
+    }
+    if (P) { addEventListener("load", () => { if (H.remind) sync(); }); document.addEventListener("visibilitychange", () => { if (document.hidden && H.remind) sync(); }); }
+    return { on: !!P, sync, toggle };
+  })();
   function planHtml(inSettings) {
     const sel = H.plan;
     return `<div class="hd-plan">
       ${inSettings ? "" : `<b>매일 언제 할까요?</b><p class="hd-note">시간을 정해 두면 잊지 않고 하기 쉬워요. 밤 10시 이후는 잠을 방해할 수 있어 넣지 않았어요.</p>`}
       <div class="hd-opt">${PLAN_T.map(t => `<button class="chip ${sel === t ? "on" : ""}" data-h="plan" data-v="${t}">${fmtT(t)}</button>`).join("")}</div>
-      ${sel ? `<p class="hd-note">매일 <b>${fmtT(sel)}</b>에 하기로 했어요. ${NATIVE ? "" : `<a class="btn sm" href="data/ics/aha-${sel}.ics" target="_blank" rel="noopener">${ic("bell")}캘린더에 매일 알림 넣기</a>`}</p>
-        ${NATIVE ? "" : `<p class="hd-note">아이폰: 열리면 <b>추가</b>를 누르세요. 알림을 끄려면 캘린더에서 그 일정을 지우면 돼요.</p>`}` : ""}
+      ${sel ? `<p class="hd-note">매일 <b>${fmtT(sel)}</b>에 하기로 했어요. ${Remind.on ? `<button class="btn sm" data-h="remind">${ic("bell")}${H.remind ? "알림 끄기" : "이 시간에 알림 받기"}</button>` : NATIVE ? "" : `<a class="btn sm" href="data/ics/aha-${sel}.ics" target="_blank" rel="noopener">${ic("bell")}캘린더에 매일 알림 넣기</a>`}</p>
+        ${Remind.on ? (H.remind ? `<p class="hd-note">그날 공부를 마쳤으면 알리지 않아요.</p>` : "") : NATIVE ? "" : `<p class="hd-note">아이폰: 열리면 <b>추가</b>를 누르세요. 알림을 끄려면 캘린더에서 그 일정을 지우면 돼요.</p>`}` : ""}
       ${inSettings ? (sel ? `<button class="linkbtn" data-h="plan" data-v="">시간 정하지 않기</button>` : "") : `<button class="linkbtn" data-h="t-ask" data-v="plan">${sel ? "닫기" : "나중에"}</button>`}
     </div>`;
   }
@@ -1003,7 +1031,8 @@ const Home = (function () {
     const el = ev.target.closest("[data-h]");
     if (!el || !el.closest("#view-home,#setLearn")) return;
     const a = el.dataset.h, v = el.dataset.v;
-    if (a === "plan") { H.plan = v || null; H.ask = H.ask || {}; if (v) H.ask.planDone = Date.now(); save(); render(); return; }
+    if (a === "plan") { H.plan = v || null; H.ask = H.ask || {}; if (v) H.ask.planDone = Date.now(); else H.remind = false; save(); render(); Remind.sync(); return; }
+    if (a === "remind") { Remind.toggle(); return; }
     if (a === "t-ask" && V.mode !== "tut") { H.ask = H.ask || {}; H.ask[v] = Date.now(); if (v === "plan") V.planOpen = false; save(); render(); return; }
     if (a.startsWith("t-") && a !== "t-again" && a !== "t-linex") { Tut.click(a, el); return; }
     if (a === "t-again") { Tut.start(true); return; }
