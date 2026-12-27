@@ -337,6 +337,7 @@ const Home = (function () {
       <div class="hd-nt"><b>오늘의 단어</b><small>${doneN} / ${total}${fin ? " · 완료" : total ? ` · 약 ${estMin(left)}분` : ""}</small></div>
       ${main}
       ${lines}
+      ${probSec()}
       ${hlCard()}
       ${s.overdue ? `<p class="hd-note">밀린 복습 ${s.overdue}개는 내일부터 나눠서 나와요.</p>` : ""}
       ${any ? `<section class="hd-card hd-more">
@@ -362,7 +363,7 @@ const Home = (function () {
     const add = `<div class="hb-add"><span>사진, PDF, 글을 넣을 수 있어요</span><button data-act="add-open">+ 넣기</button></div>`;
     if (!EB.libLoaded) { ebLib().then(() => { OCRQ.start(); if (S.tab === "home" && V.mode === "home") render(); }); return `<section class="hd-card hb-one"><div class="hb-now hb-wait"></div>${add}</section>`; }
     OCRQ.start();
-    const pos = ebPos(), all = [...libBooks(), ...EB.myBooks];
+    const pos = ebPos(), all = [...libBooks(), ...EB.myBooks.filter(b => !b.prob)];
     const pctOf = b => { const p = pos[b.id]; return !p ? 0 : b.view === "pdf" ? (p.pgn ? Math.round((p.pg + 1) / p.pgn * 100) : 0) : p.total ? Math.min(100, Math.round((p.page + 1) / p.total * 100)) : 0; };
     const at = b => Math.max((pos[b.id] || {}).at || 0, b.mine ? b.addedAt || 0 : 0);
     const ttl = b => { const m = bookMeta(b); return `<b>${esc(m ? m.ko : b.title)}</b>`; };
@@ -383,6 +384,11 @@ const Home = (function () {
     return `<section class="hd-card hb-one" id="hbOne">${top}${add}</section>`;
   }
 
+  /* 풀 문제: 넣어 둔 문제가 있을 때만 보임. '다 풀었어요'를 누르면 사라짐 */
+  function probSec() {
+    const l = EB.libLoaded ? probList(false) : []; if (!l.length) return "";
+    return `<div class="hd-nt pb-nt"><b>풀 문제</b><small>${l.length}개</small></div>${probStrip(l, b => `data-h="eb" data-v="${esc(b.id)}"`)}`;
+  }
   function hlCard() {
     if (V.hl === undefined) { V.hl = HL.pick(local.get("vocab.hl.last", "")); if (V.hl) local.set("vocab.hl.last", V.hl.k); }
     const p = V.hl, b = p && bookById(p.id); if (!b || !((HL.all()[p.id] || { l: [] }).l[p.i])) return "";

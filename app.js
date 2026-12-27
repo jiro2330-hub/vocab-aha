@@ -1052,7 +1052,7 @@ const IDB = {
   get(id, store = "books") { return this.tx(store, "readonly", s => s.get(id)).catch(() => null); },
   del(id, store = "books") { return this.tx(store, "readwrite", s => s.delete(id)).catch(() => {}); },
   async all(store = "books") { try { return await this.tx(store, "readonly", s => s.getAll()) || []; } catch (e) { return []; } },
-  async list() { return (await this.all()).map(v => ({ id: v.id, title: v.title, words: v.words, cat: v.cat || "내가 넣은 책", mine: true, ocr: v.ocr || null, updatedAt: v.updatedAt || 0, addedAt: v.addedAt || 0, pdf: v.pdf || 0, pdfScan: !!v.pdfScan, view: v.view || "text" })); }
+  async list() { return (await this.all()).map(v => ({ id: v.id, title: v.title, words: v.words, cat: v.cat || "내가 넣은 책", mine: true, ocr: v.ocr || null, updatedAt: v.updatedAt || 0, addedAt: v.addedAt || 0, pdf: v.pdf || 0, pdfScan: !!v.pdfScan, view: v.view || "text", ...(v.prob ? { prob: true, done: v.done || 0, th: v.th || "" } : {}) })); }
 };
 
 let ebLibP = null;
@@ -1219,7 +1219,7 @@ async function importFiles(files) {
 }
 /* ===== 📷 사진 찍어 문서로: 여러 장 → 한 문서(또는 기존 문서 뒤에 이어 붙이기), 기기 안에서 글자 인식 ===== */
 const CAM = { open: false, shots: [], title: "", target: "" };
-async function camPrep(file) {
+async function camPrep(file, color) {   // color: 문제 사진은 눈으로 볼 것이라 색을 그대로 둠
   // 폰 사진(1200만 화소 이상)은 줄이고, 흑백·명암을 넓혀 인식을 빠르고 정확하게
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -1227,6 +1227,7 @@ async function camPrep(file) {
     const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     const g = c.getContext("2d"); g.drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close();
+    if (color) return await new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", 0.85));
     const im = g.getImageData(0, 0, w, h), d = im.data, hist = new Uint32Array(256);
     for (let i = 0; i < d.length; i += 4) { const y = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = y; hist[y]++; }
     const n = w * h; let lo = 0, hi = 255, acc = 0;
@@ -1256,14 +1257,53 @@ async function camAdd(files) {
     files = [...files].filter(f => !f.type || /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(f.name));
     if (!files.length) { toast("사진 파일이 아니에요"); return; }
     camOpen(); camThumbs(`사진 ${files.length}장 정리 중…`);
-    for (const f of files) { const b = await camPrep(f); CAM.shots.push({ blob: b, url: URL.createObjectURL(b) }); camThumbs(); }
+    for (const f of files) { const b = await camPrep(f, CAM.prob); CAM.shots.push({ blob: b, url: URL.createObjectURL(b) }); camThumbs(); }
     toast(`사진 ${CAM.shots.length}장이 모였어요. 사진을 누르면 자를 수 있어요`);
   } catch (e) { toast("사진을 넣지 못했어요: " + (e.message || e)); }
   camThumbs();
 }
-function camReset() { CAM.shots.forEach(x => URL.revokeObjectURL(x.url)); Object.assign(CAM, { open: false, shots: [], title: "", target: "" }); ovClose("camBox"); }
+function camReset() { CAM.shots.forEach(x => URL.revokeObjectURL(x.url)); Object.assign(CAM, { open: false, shots: [], title: "", target: "", prob: false }); ovClose("camBox"); }
+/* ===== 문제 사진(2026-12-27): 틀린 문제를 찍어 넣으면 '다 풀었어요'를 누를 때까지 홈에 보임 =====
+   - 책 기록에 prob: true, done: 다 푼 시각(0이면 아직), th: 작은 그림. 사진은 src의 'id#img', 단어 자리는 'id#box'
+   - 화면은 PDF 보기(PV)를 그대로 씀: 사진 위에서 단어를 누르고, 글자로도 볼 수 있음. 이 기기에만 두고 계정 동기화도 안 함 */
+const probList = done => EB.myBooks.filter(b => b.prob && !!b.done === !!done).sort((a, b) => done ? b.done - a.done : a.addedAt - b.addedAt);
+const probStrip = (list, attr) => `<div class="pb-strip">${list.map(b => `<button class="pb" ${attr(b)}><img src="${esc(b.th)}" alt=""><span>${esc(b.title)}</span></button>`).join("")}</div>`;
+function probAdd() { camReset(); CAM.prob = true; camOpen(); camThumbs(); }
+async function probThumb(blob) {
+  const m = await createImageBitmap(blob), w = 240, h = Math.round(Math.min(m.height / m.width * w, 320)), c = document.createElement("canvas"); c.width = w; c.height = h;
+  c.getContext("2d").drawImage(m, 0, 0, w, m.height / m.width * w); if (m.close) m.close();
+  return c.toDataURL("image/jpeg", 0.7);
+}
+async function probSave() {
+  const btn = $("#camSaveBtn"), name = (($("#camTitle") || {}).value || "").trim(), one = ($("#camSplit") || {}).value === "one", shots = CAM.shots.map(x => x.blob);
+  if (btn) { btn.disabled = true; btn.textContent = "넣는 중…"; }
+  const sets = one ? [shots] : shots.map(x => [x]), now = new Date(), base = name || `${now.getMonth() + 1}월 ${now.getDate()}일 문제`;
+  const used = new Set(EB.myBooks.map(b => b.title)), ids = [];
+  try {
+    for (const [i, set] of sets.entries()) {
+      let title = base; for (let k = 2; used.has(title); k++) title = `${base} ${k}`; used.add(title);
+      const id = `my-prob-${now.getTime()}-${i}`, n = set.length;
+      if (await IDB.put({ id: id + "#img", files: set }, "src") === false) throw new Error("저장 공간이 모자라요");
+      const ocr = OCR_BLOCKED ? null : { done: 0, total: n, kind: "images" };
+      if (ocr) await IDB.put({ id, kind: "images", files: await Promise.all(set.map(b => camPrep(b))) }, "src");
+      await IDB.put({ id, title, words: 0, paras: [], cat: "문제", mine: true, prob: true, done: 0, th: await probThumb(set[0]), pdf: n, pdfScan: true, view: "pdf", ocr, addedAt: now.getTime() + i, updatedAt: now.getTime() });
+      ids.push(id);
+    }
+  } catch (e) { toast("문제를 넣지 못했어요: " + (e.message || e)); }
+  EB.myBooks = await IDB.list();
+  if (!ids.length) { if (btn) { btn.disabled = false; btn.textContent = "문제 넣기"; } return; }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  camReset(); if (S.tab === "home") Home.render(); else if (S.tab === "ebook") renderEbook(); else setTab("home");
+  toast(OCR_BLOCKED ? "문제를 넣었어요. 이 화면에서는 사진만 볼 수 있어요" : `문제 ${ids.length}개를 넣었어요. 다 풀 때까지 홈에 보여요`);
+  if (!OCR_BLOCKED) ids.forEach(id => OCRQ.add(id));
+}
+async function probDone(id, on) {
+  const at = on ? Date.now() : 0, m = EB.myBooks.find(b => b.id === id); if (m) m.done = at;   // 글자를 읽는 중이면 OCRQ가 이 값을 가져가 저장함
+  const b = await IDB.get(id); if (b) { b.done = at; await IDB.put(b); }
+}
 async function camSave() {
   if (!CAM.shots.length) return;
+  if (CAM.prob) return probSave();
   CAM.title = ($("#camTitle") || {}).value || ""; CAM.target = ($("#camTarget") || {}).value || "";
   if (OCR_BLOCKED) { toast(OCR_BLOCKED_MSG); return; }
   const files = CAM.shots.map((x, i) => new File([x.blob], `p${i + 1}.jpg`, { type: "image/jpeg" }));
@@ -1297,13 +1337,16 @@ function camHtml() { return ""; }
 function camOpen() {
   CAM.open = true;
   ovOpen("camBox", "", `<div class="ov-card">
-    <div class="ov-top"><b>사진으로 문서 만들기</b><span class="muted" id="camN"></span><span class="sp"></span><button class="btn sm" data-act="cam-cancel">닫기</button></div>
+    <div class="ov-top"><b>${CAM.prob ? "문제 넣기" : "사진으로 문서 만들기"}</b><span class="muted" id="camN"></span><span class="sp"></span><button class="btn sm" data-act="cam-cancel">닫기</button></div>
     <div class="cam-grid" id="camGrid"></div>
-    <div class="bar"><button class="btn" data-act="cam-shot">한 장 더 찍기</button><button class="btn" data-act="cam-pick">앨범에서 고르기</button></div>
-    <input id="camTitle" placeholder="문서 제목 (비워 두면 날짜로 저장)" maxlength="80" autocomplete="off">
-    <select id="camTarget"><option value="">새 문서로 저장</option>${EB.myBooks.filter(b => !b.ocr).map(b => `<option value="${esc(b.id)}">'${esc(b.title)}' 뒤에 이어 붙이기</option>`).join("")}</select>
+    <div class="bar"><button class="btn" data-act="cam-shot">${CAM.prob ? "사진 찍기" : "한 장 더 찍기"}</button><button class="btn" data-act="cam-pick">앨범에서 고르기</button></div>
+    ${CAM.prob ? `<input id="camTitle" placeholder="이름 (예: 모의고사 23번). 비워 두면 날짜로" maxlength="40" autocomplete="off">
+    <select id="camSplit" hidden><option value="each">사진마다 한 문제씩 넣기</option><option value="one">모두 한 문제로 묶기</option></select>
+    <button class="btn primary" data-act="cam-save" id="camSaveBtn">문제 넣기</button>
+    <p class="muted cam-tip">사진을 누르면 <b>필요한 부분만 자를 수</b> 있어요. 넣은 문제는 <b>다 풀었어요</b>를 누를 때까지 홈에 보여요. 사진은 이 기기에만 저장돼요. 기록 파일에는 들어가지 않으니, 앱을 지우거나 기기를 바꾸면 사라져요.</p>` : `<input id="camTitle" placeholder="문서 제목 (비워 두면 날짜로 저장)" maxlength="80" autocomplete="off">
+    <select id="camTarget"><option value="">새 문서로 저장</option>${EB.myBooks.filter(b => !b.ocr && !b.prob).map(b => `<option value="${esc(b.id)}">'${esc(b.title)}' 뒤에 이어 붙이기</option>`).join("")}</select>
     <button class="btn primary" data-act="cam-save" id="camSaveBtn">글자 인식해서 E북에 저장</button>
-    <p class="muted cam-tip">사진을 누르면 <b>필요한 부분만 자르기·회전</b>을 할 수 있어요. 글자 인식은 이 기기 안에서 처리돼요(사진을 인터넷으로 보내지 않아요). 한 장에 10~30초쯤 걸리고, 앱을 닫았다 열면 이어서 해요. 다 되면 책을 열어 <b>고치기</b>·<b>내보내기</b>를 쓸 수 있어요.</p>
+    <p class="muted cam-tip">사진을 누르면 <b>필요한 부분만 자르기·회전</b>을 할 수 있어요. 글자 인식은 이 기기 안에서 처리돼요(사진을 인터넷으로 보내지 않아요). 한 장에 10~30초쯤 걸리고, 앱을 닫았다 열면 이어서 해요. 다 되면 책을 열어 <b>고치기</b>·<b>내보내기</b>를 쓸 수 있어요.</p>`}
   </div>`);
 }
 function camThumbs(busy) {
@@ -1311,7 +1354,8 @@ function camThumbs(busy) {
   const n = CAM.shots.length;
   g.innerHTML = CAM.shots.map((x, i) => `<div class="cam-shot"><img src="${x.url}" alt="${i + 1}번째 사진" data-act="cam-crop" data-i="${i}"><span class="cam-no">${i + 1}</span>${x.orig ? `<span class="cam-cut">자름</span>` : ""}
       <div class="cam-ctl"><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="-1" ${i ? "" : "disabled"} title="앞으로">${ic("prev")}</button><button class="btn sm" data-act="cam-del" data-i="${i}" title="빼기">${ic("x")}</button><button class="btn sm" data-act="cam-move" data-i="${i}" data-d="1" ${i < n - 1 ? "" : "disabled"} title="뒤로">${ic("next")}</button></div></div>`).join("")
-    || `<p class="muted cam-tip">글자가 화면에 꽉 차게, 그림자 없이 반듯하게 찍어 주세요. 여러 장을 찍으면 순서대로 한 문서가 돼요.</p>`;
+    || `<p class="muted cam-tip">글자가 화면에 꽉 차게, 그림자 없이 반듯하게 찍어 주세요.${CAM.prob ? "" : " 여러 장을 찍으면 순서대로 한 문서가 돼요."}</p>`;
+  const sp = $("#camSplit"); if (sp) sp.hidden = n < 2;
   const nEl = $("#camN"); if (nEl) nEl.textContent = busy || (n ? n + "장" : "");
   const sb = $("#camSaveBtn"); if (sb) sb.disabled = !n || !!busy;
 }
@@ -1514,21 +1558,23 @@ const OCRQ = {
         await page.render({ canvasContext: img.getContext("2d"), viewport: vp }).promise;
       } else img = src.files[i];
       book.ocrText[i] = await OCR.text(img);
-      if (pdf && book.pdf) { const bx = await IDB.get(id + "#box", "src") || { id: id + "#box", pages: [] }; bx.pages[i] = OCR.boxes.map(b => b && [b[0], b[1] / 2, b[2] / 2, b[3] / 2, b[4] / 2, b[5], b[6]]); await IDB.put(bx, "src"); PV.boxed(id, i); }
+      if (book.prob) book.ocrText[i] = book.ocrText[i].replace(/^[ \t]*(?:[①-⑳]|[@®©●•°*¢])[ \t]*(?=[A-Za-z가-힣])/gm, "\n• ");   // 보기 번호 ①②는 글자 인식이 @, ®로 읽어서 점으로 바꾸고 한 줄씩 나눔
+      if (book.pdf && (pdf || book.prob)) { const bx = await IDB.get(id + "#box", "src") || { id: id + "#box", pages: [] }; bx.pages[i] = OCR.boxes.map(b => b && [b[0], b[1] / 2, b[2] / 2, b[3] / 2, b[4] / 2, b[5], b[6]]); await IDB.put(bx, "src"); PV.boxed(id, i); }
       book.ocr.done = i + 1;
       book.paras = (book.ocrBase || []).concat(reflowText(book.ocrText.join("\f")));
       book.words = countWords(book.paras);
-      { const m0 = EB.myBooks.find(b => b.id === id); if (m0 && m0.view) book.view = m0.view; }   // 읽는 동안 보기 방식을 바꿨으면 지킴
+      { const m0 = EB.myBooks.find(b => b.id === id); if (m0 && m0.view) book.view = m0.view; if (m0 && book.prob) book.done = m0.done; }   // 읽는 동안 보기 방식을 바꿨으면 지킴
       await IDB.put(book);
       const m = EB.myBooks.find(b => b.id === id); if (m) { m.ocr = { ...book.ocr }; m.words = book.words; }
       if (S.tab === "ebook" && EB.mode === "lib") renderEbook(); else if (S.tab === "home") Home.books();
       if (EB.mode === "read" && !EB.edit && EB.book && EB.book.id === id && (i % 5 === 4 || i + 1 === book.ocr.total)) { EB.paras = book.paras; rdPrepare(); renderReader(); }
     }
+    { const m0 = book.prob && EB.myBooks.find(b => b.id === id); if (m0) book.done = m0.done; }
     delete book.ocrText; delete book.ocrBase; book.ocr = null; book.updatedAt = Date.now();
     await IDB.put(book); await IDB.del(id, "src");
     EB.myBooks = await IDB.list();
     EBSync.pushBook(book);
-    toast(`'${book.title}' 글자 인식을 마쳤어요`);
+    if (!book.prob) toast(`'${book.title}' 글자 인식을 마쳤어요`); else if (EB.mode === "pdf" && PV.id === id) toast("글자를 다 읽었어요. 사진에서 단어를 눌러 보세요");
     if (S.tab === "ebook" && EB.mode === "lib") renderEbook(); else if (S.tab === "home") Home.books();
   }
 };
@@ -1541,17 +1587,24 @@ const PDF_OPT = data => ({ data, cMapUrl: absUrl("lib/cmaps/"), cMapPacked: true
 const PV = {
   doc: null, id: "", n: 0, i: 0, z: 1, fit: 1, page: null, v0: null, words: [], text: "", box: null, seq: 0, ocr: false,
   async open(meta) {
-    const src = await IDB.get(meta.id + "#pdf", "src");
+    const src = await IDB.get(meta.id + (meta.prob ? "#img" : "#pdf"), "src");
+    if (!src && meta.prob) { toast("이 기기에 문제 사진이 없어요"); return false; }
     if (!src) { toast("이 기기에 원본 PDF가 없어서 글자로 열어요"); return false; }
     EB.busy = `'${meta.title}' 여는 중…`; EB.mode = "lib"; renderEbook();
     try {
-      await loadPdfJs();
+      if (!meta.prob) await loadPdfJs();
       if (this.doc) this.doc.destroy();
-      this.doc = await pdfjsLib.getDocument(PDF_OPT(await src.file.arrayBuffer())).promise;
-    } catch (e) { EB.busy = ""; toast("PDF를 열지 못했어요: " + (e.message || e)); renderEbook(); return true; }
+      this.doc = meta.prob ? this.photos(src.files) : await pdfjsLib.getDocument(PDF_OPT(await src.file.arrayBuffer())).promise;
+    } catch (e) { EB.busy = ""; toast("열지 못했어요: " + (e.message || e)); renderEbook(); return true; }
     EB.busy = ""; EB.book = meta; EB.mode = "pdf"; EB.back = null;
     const p = ebPos()[meta.id]; this.id = meta.id; this.n = this.doc.numPages; this.i = Math.min((p && p.pg) || 0, this.n - 1); this.z = 0;
-    this.render(); return true;
+    this.wordsOf = ""; this.render(); return true;
+  },
+  photos(files) {   // 사진을 PDF 쪽처럼 다룸(크기는 단어 자리와 맞춰 절반)
+    const maps = {};
+    return { numPages: files.length, destroy() { Object.values(maps).forEach(m => m.close && m.close()); },
+      async getPage(n) { const m = maps[n] = maps[n] || await createImageBitmap(files[n - 1]);
+        return { getViewport: ({ scale }) => ({ width: m.width / 2 * scale, height: m.height / 2 * scale }), render: ({ canvasContext, viewport }) => { canvasContext.drawImage(m, 0, 0, viewport.width, viewport.height); return { promise: Promise.resolve() }; } }; } };
   },
   save() { const a = ebPos(); a[this.id] = { page: 0, total: 0, ...(a[this.id] || {}), at: Date.now(), pg: this.i, pgn: this.n }; local.set("vocab.ebook.pos", a); },
   close() { this.seq++; if (this.doc) { this.doc.destroy(); this.doc = null; } this.page = null; },
@@ -1559,9 +1612,10 @@ const PV = {
     if (!this.doc) { EB.mode = "lib"; renderEbook(); return; }
     document.body.classList.add("rd-full"); document.body.dataset.rdbg = "white";
     $("#view-ebook").innerHTML = `<div class="rd pv" id="pv">
-      <div class="pv-top"><button class="pv-b" data-act="pv-close" aria-label="뒤로">${ic("back")}</button><b>${esc(EB.book.title)}</b><button class="btn sm" data-act="pv-text">E북으로 보기</button></div>
+      <div class="pv-top"><button class="pv-b" data-act="pv-close" aria-label="뒤로">${ic("back")}</button><b>${esc(EB.book.title)}</b><button class="btn sm" data-act="pv-text">${EB.book.prob ? "글자로 보기" : "E북으로 보기"}</button></div>
       <div class="pv-s" id="pvS"><div class="pv-p" id="pvP"><canvas></canvas><div class="textLayer" aria-hidden="true"></div><div id="pvM"></div></div></div>
-      <div class="rd-foot"><button data-act="pv-go" data-d="-1" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="pvN"></span><button data-act="pv-go" data-d="1" aria-label="다음 쪽">${ic("next")}</button></div></div>`;
+      <div class="rd-foot"><button data-act="pv-go" data-d="-1" aria-label="이전 쪽">${ic("prev")}</button><span class="eb-pg" id="pvN"></span><button data-act="pv-go" data-d="1" aria-label="다음 쪽">${ic("next")}</button>${EB.book.prob ? `<button class="pb-done" data-act="prob-done">${EB.book.done ? "다시 풀기" : "다 풀었어요"}</button>` : ""}</div></div>`;
+    if (EB.book.prob) $("#pv").classList.add("pq", this.n === 1 ? "one" : "many");
     this.bind(); this.show(this.i);
   },
   async show(i, keepZoom) {
@@ -1594,8 +1648,7 @@ const PV = {
   async readWords(v, q) {
     const p = $("#pvP"), tl = p.querySelector(".textLayer"), key = this.id + ":" + this.i, z = this.z;
     tl.innerHTML = ""; tl.style.setProperty("--scale-factor", z);
-    const tc = await this.page.getTextContent();
-    await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: v, textDivs: [] }).promise;
+    if (!EB.book.prob) { const tc = await this.page.getTextContent(); await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: v, textDivs: [] }).promise; }
     if (q !== this.seq) return;
     const o = p.getBoundingClientRect(), words = []; let text = "";
     for (const n of tl.childNodes) {
@@ -1612,7 +1665,7 @@ const PV = {
       const bx = await IDB.get(this.id + "#box", "src"), pg = bx && bx.pages[this.i];
       if (q !== this.seq) return;
       if (pg) { words.length = 0; text = ""; for (const bx of this.order(pg)) { if (!bx) { text += " 가 "; continue; } const [t, x, y, w, h, nl, tail] = bx; text += nl ? "\n" : " "; words.push({ t, x, y, w, h, at: text.length }); text += t + (tail || ""); } }
-      else if (EB.book.pdfScan && this.told !== this.id) { this.told = this.id; toast("스캔한 PDF라 글자를 읽는 중이에요. 다 읽은 쪽부터 단어를 누를 수 있어요"); }
+      else if (EB.book.pdfScan && this.told !== this.id) { this.told = this.id; toast(EB.book.prob ? (EB.book.ocr ? "사진의 글자를 읽는 중이에요. 조금 뒤부터 단어를 누를 수 있어요" : "이 사진에서는 단어를 누를 수 없어요") : "스캔한 PDF라 글자를 읽는 중이에요. 다 읽은 쪽부터 단어를 누를 수 있어요"); }
     }
     this.words = words; this.text = text; this.wordsOf = key;
   },
@@ -1717,13 +1770,15 @@ function askPdf(n) {
 /* 홈의 '+ 넣기' */
 function addOpen() {
   const box = ovOpen("addBox", "low", `<div class="ov-card low-card"><div class="ov-top"><b>내 자료 넣기</b><span class="sp"></span><button class="btn sm" data-r="">닫기</button></div>
-    <button class="low-row" data-r="shot"><b>사진 찍기</b><small>책, 문제지, 프린트</small></button>
+    <button class="low-row" data-r="shot"><b>사진 찍기</b><small>책, 프린트를 E북으로</small></button>
+    <button class="low-row" data-r="prob"><b>문제 넣기</b><small>문제집에서 틀린 문제. 다 풀 때까지 홈에 보여요</small></button>
     <button class="low-row" data-r="file"><b>파일 고르기</b><small>PDF, 워드(docx), EPUB, 앨범 사진</small></button>
     <button class="low-row" data-r="paste"><b>글 붙여넣기</b><small>복사한 영어 글</small></button>
     <p class="muted cam-tip">${NATIVE && Capacitor.Plugins.DanseoShare ? "카톡 같은 다른 앱에서 파일을 열고 <b>공유 → 단서</b>를 눌러도 들어와요." : "카톡으로 받은 파일은 카톡에서 '파일에 저장'한 다음 파일 고르기에서 고르세요."}</p></div>`);
   box.addEventListener("click", ev => {
     const b = ev.target.closest("[data-r]"); if (!b && ev.target !== box) return; ev.stopPropagation(); ovClose("addBox");
     const r = b && b.dataset.r; if (r === "shot" || r === "file") camInput(r).click();
+    else if (r === "prob") probAdd();
     else if (r === "paste") { EB.from = S.tab === "home" ? "home" : null; EB.addFrom = EB.from; EB.paste = true; EB.mode = "lib"; setTab("ebook"); setTimeout(() => { const t = $("#pasteText"); if (t) t.focus(); }, 60); }
   });
 }
@@ -1826,7 +1881,8 @@ function renderEbook() {
     if (q && !(b.title.toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || (m && m.ko.includes(q)))) return false;
     return filt === "all" ? true : filt === "mine" ? !b.pd : filt === "short" ? (b.words || 0) <= 45000 : filt === "d1" ? !!(m && m.lv === 1) : !!(m && m.g === filt); });
   const pctOf = b => { const p = pos[b.id]; return p ? b.view === "pdf" ? (p.pgn ? Math.round((p.pg + 1) / p.pgn * 100) : 0) : p.total ? Math.round((p.page + 1) / p.total * 100) : 0 : 0; };
-  const card = b => { const p = pos[b.id], pct = pctOf(b), m = bookMeta(b);
+  const card = b => { if (b.prob) return `<div class="eb-card" data-book="${esc(b.id)}"><div class="eb-cover pb-c"><img src="${esc(b.th)}" alt=""></div><div class="eb-info"><b>${esc(b.title)}</b><span class="muted">${b.done ? `${new Date(b.done).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })}에 다 풀었어요` : "아직 푸는 중"}</span></div><button class="pop-x" data-ebdel="${esc(b.id)}" title="삭제">${ic("x")}</button></div>`;
+    const p = pos[b.id], pct = pctOf(b), m = bookMeta(b);
     const ocr = b.ocr && b.ocr.done < b.ocr.total;
     return `<div class="eb-card" data-book="${esc(b.id)}">
       ${coverHtml(b)}
@@ -1836,12 +1892,13 @@ function renderEbook() {
       ${ocr ? `<span class="eb-prog ocr"><i style="width:${Math.round(b.ocr.done / b.ocr.total * 100)}%"></i></span>` : p ? `<span class="eb-prog"><i style="width:${pct}%"></i></span>` : ""}</div>
       ${b.mine ? `<button class="pop-x" data-ebdel="${esc(b.id)}" title="삭제">${ic("x")}</button>` : ""}</div>`; };
   // 읽던 책
-  const nowId = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0)).find(id => { const b = every.find(b => b.id === id); return b && (b.mine || pctOf(b) < 100); });
+  const nowId = Object.keys(pos).sort((a, b) => (pos[b].at || 0) - (pos[a].at || 0)).find(id => { const b = every.find(b => b.id === id); return b && !b.prob && (b.mine || pctOf(b) < 100); });
   const now = !q && filt === "all" && nowId ? every.find(b => b.id === nowId) : null;
   const saved = now ? Object.values(wb).filter(x => x.book === now.id).length : 0;
   const sec = (t, list, sub) => list.length ? `<h3 class="eb-cat">${t} <small>${sub || list.length + "권"}</small></h3><div class="eb-grid">${list.map(card).join("")}</div>` : "";
   const byEase = (a, b) => ((bookMeta(a) || {}).s || 99) - ((bookMeta(b) || {}).s || 99);
-  const cl = all.filter(b => bookMeta(b)).sort(byEase), rest = all.filter(b => !bookMeta(b));
+  const cl = all.filter(b => bookMeta(b)).sort(byEase), probs = all.filter(b => b.prob), rest = all.filter(b => !bookMeta(b) && !b.prob);
+  const todo = probList(false), did = probList(true), pbHtml = q || !(filt === "all" || filt === "mine") ? "" : (todo.length ? `<h3 class="eb-cat">풀 문제 <small>${todo.length}개</small></h3>${probStrip(todo, b => `data-book="${esc(b.id)}"`)}` : "") + (did.length ? `<details class="lib-help"><summary>다 푼 문제 ${did.length}개</summary><div class="eb-grid">${did.map(card).join("")}</div></details>` : "");
   const cats = [...new Set(rest.map(b => b.cat))];
   el.innerHTML = `
     <div class="lib-top">
@@ -1849,6 +1906,7 @@ function renderEbook() {
       <details class="more-menu" ${EB.paste ? "" : ""}><summary aria-label="책 넣기" class="btn" style="width:46px;height:46px;padding:0">${ic("plus")}</summary><div>
         <label class="btn">${ic("file")}파일 넣기<input type="file" id="ebFile" multiple accept=".pdf,.epub,.txt,.docx,.html,.htm,.md,image/*" hidden></label>
         <button class="btn" data-act="cam-shot">${ic("cam")}사진 찍기</button>
+        <button class="btn" data-act="prob-add">${ic("edit")}문제 넣기</button>
         <button class="btn" data-act="eb-paste">${ic("paste")}글 붙여넣기</button></div></details>
     </div>
     ${camHtml()}
@@ -1860,10 +1918,11 @@ function renderEbook() {
     ${EB.busy ? `<div class="tip">${esc(EB.busy)}</div>` : ""}
     ${now ? `<button class="lib-now" data-book="${esc(now.id)}">${coverHtml(now)}<div><small>읽던 책</small><b>${esc(now.title)}</b>${bookMeta(now) ? `<span>${esc(bookMeta(now).ko)}</span>` : ""}
       <div class="hd-track"><i style="width:${pctOf(now)}%"></i></div><small>${pctOf(now)}%${saved ? ` · 담은 단어 ${saved}개` : ""}</small><span class="go">이어 읽기</span></div></button>` : ""}
+    ${pbHtml}
     ${q ? "" : ST.libHtml()}
     <div class="lib-chips">${LIB_FILTS.filter(([k]) => k !== "mine" || every.some(b => !b.pd)).map(([k, n]) => `<button class="chip ${filt === k ? "on" : ""}" data-act="eb-filt" data-f="${k}">${n}</button>`).join("")}</div>
     ${filt === "all" && !q ? sec("술술 읽히는 책", cl.filter(b => bookMeta(b).lv === 1)) + cats.map(c => sec(esc(c), rest.filter(b => b.cat === c))).join("") + sec("딱 좋은 도전", cl.filter(b => bookMeta(b).lv === 2)) + sec("사전과 함께 읽는 책", cl.filter(b => bookMeta(b).lv === 3))
-      : sec(q ? "찾은 책" : LIB_FILTS.find(x => x[0] === filt)[1], [...cl, ...rest])}
+      : sec(q ? "찾은 책" : LIB_FILTS.find(x => x[0] === filt)[1], [...cl, ...rest, ...(q ? probs : [])])}
     ${all.length ? "" : `<div class="panel empty">${q ? "검색 결과가 없어요" : "아직 책이 없어요"}</div>`}
     <details class="lib-help"><summary>책 넣는 법과 난이도 기준</summary>
       <div class="drop-hint">PDF·EPUB·TXT·워드(.docx)·웹페이지·사진을 넣을 수 있어요. PC에서는 이 화면에 끌어다 놓아도 돼요. 스캔 PDF와 사진은 글자 인식으로 자동 변환돼요(영어+한국어).</div>
@@ -2035,7 +2094,7 @@ function renderReader() {
         ${EB.toc.length ? `<button class="btn sm" data-act="rd-sheet" data-p="toc">${ic("toc")}목차</button>` : ""}
         <button class="btn sm" data-act="rd-sheet" data-p="view"><span class="aa">가</span>보기</button>
       </div>
-      ${EB.book.pdf ? `<div class="eb-top rd-row"><button class="btn sm" data-act="eb-pdf">PDF 그대로 보기</button></div>` : ""}
+      ${EB.book.pdf ? `<div class="eb-top rd-row"><button class="btn sm" data-act="eb-pdf">${EB.book.prob ? "사진으로 보기" : "PDF 그대로 보기"}</button></div>` : ""}
       ${EB.hasKo || (EB.book.mine && !EB.book.ocr) ? `<div class="eb-top">
         ${EB.hasKo ? `<button class="btn sm ${hide ? "" : "on"}" data-act="eb-ko" title="한국어 해설 보이기/숨기기">가 해설 ${hide ? "숨김" : "보임"}</button>` : ""}
         ${EB.book.mine && !EB.book.ocr ? `<button class="btn sm" data-act="eb-edit" title="인식된 글 고치기">고치기</button><button class="btn sm" data-act="eb-export" title="텍스트 파일로 내보내기">내보내기</button>` : ""}
@@ -2332,7 +2391,7 @@ const EBSync = {
     if (S.tab === "ebook" && EB.mode === "lib") renderEbook();
   },
   async pushBook(b) {
-    if (!this.on || !b || b.ocr) return;
+    if (!this.on || !b || b.ocr || b.prob) return;
     try {
       const sid = this.sid(b.id), parts = []; let cur = [], size = 0;
       for (const p of b.paras) { const n = p.length * 3 + 8; if (size + n > 180000 && cur.length) { parts.push(cur); cur = []; size = 0; } cur.push(p); size += n; }
@@ -2421,9 +2480,9 @@ document.addEventListener("click", ev => {
   }
   if (el.classList.contains("item")) return select(d.id);
   if (d.ebdel) {
-    if (EB.delArmed !== d.ebdel) { EB.delArmed = d.ebdel; toast("한 번 더 누르면 이 책을 삭제해요"); setTimeout(() => { if (EB.delArmed === d.ebdel) EB.delArmed = null; }, 4000); return; }
+    if (EB.delArmed !== d.ebdel) { EB.delArmed = d.ebdel; toast("한 번 더 누르면 삭제해요"); setTimeout(() => { if (EB.delArmed === d.ebdel) EB.delArmed = null; }, 4000); return; }
     EB.delArmed = null; const id = d.ebdel; OCRQ.queue = OCRQ.queue.filter(x => x !== id || OCRQ.queue[0] === x);
-    Promise.all([IDB.del(id), IDB.del(id, "src"), IDB.del(id + "#pdf", "src"), IDB.del(id + "#box", "src"), IDB.del(id, "ann"), EBSync.delBook(id)]).then(async () => { HL.put(id, "", []); EB.myBooks = await IDB.list(); renderEbook(); toast("책을 삭제했어요"); });
+    Promise.all([IDB.del(id), IDB.del(id, "src"), IDB.del(id + "#pdf", "src"), IDB.del(id + "#box", "src"), IDB.del(id + "#img", "src"), IDB.del(id, "ann"), EBSync.delBook(id)]).then(async () => { HL.put(id, "", []); EB.myBooks = await IDB.list(); renderEbook(); toast("삭제했어요"); });
     return;
   }
   if (d.book) { EB.from = null; return openBookById(d.book); }
@@ -2438,9 +2497,11 @@ document.addEventListener("click", ev => {
     case "eb-lib": EB.edit = false; TTS.stop(); ST.mode = null; ST.closeModal(); EB.mode = "lib"; renderEbook(); window.scrollTo(0, 0); break;
     case "pv-close": pvClose(); break;
     case "pv-go": PV.show(PV.i + +d.d, true); break;
-    case "pv-text": { const b = bookById(EB.book.id); if (b && b.ocr && !b.words) { toast("아직 글자를 읽는 중이에요. 조금 뒤에 눌러 주세요"); break; } setBookView(EB.book.id, "text"); break; }
+    case "pv-text": { const b = bookById(EB.book.id); if (b && b.ocr && !b.words) { toast("아직 글자를 읽는 중이에요. 조금 뒤에 눌러 주세요"); break; } if (b && b.prob && !b.words) { toast("이 사진에서는 읽은 글자가 없어요"); break; } setBookView(EB.book.id, "text"); break; }
     case "eb-pdf": setBookView(EB.book.id, "pdf"); break;
     case "add-open": addOpen(); break;
+    case "prob-add": probAdd(); break;
+    case "prob-done": { const b = EB.book, on = !b.done; probDone(b.id, on).then(() => { pvClose(); toast(on ? "다 푼 문제로 옮겼어요" : "다시 홈에 보여요", "되돌리기", () => probDone(b.id, !on).then(() => { if (S.tab === "home") Home.render(); else if (EB.mode === "lib") renderEbook(); })); }); break; }
     case "eb-prev": rdFlip(-1); break;
     case "eb-next": rdFlip(1); break;
     case "rd-menu": rdMenu(); break;
